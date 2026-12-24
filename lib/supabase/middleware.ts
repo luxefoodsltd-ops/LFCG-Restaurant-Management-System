@@ -29,11 +29,14 @@ export async function updateSession(request: NextRequest) {
   } = await supabase.auth.getUser();
 
   const { pathname } = request.nextUrl;
-  const isLoginRoute =
+  // Invited/reset users arrive here before a session cookie exists (the token
+  // is in the URL hash), so these routes must stay reachable while signed out.
+  const isPublicRoute =
     pathname.startsWith("/restaurant/admin/login") ||
-    pathname.startsWith("/restaurant/admin/forgot-password");
+    pathname.startsWith("/restaurant/admin/forgot-password") ||
+    pathname.startsWith("/restaurant/admin/set-password");
 
-  if (!user && pathname.startsWith("/restaurant/admin") && !isLoginRoute) {
+  if (!user && pathname.startsWith("/restaurant/admin") && !isPublicRoute) {
     const url = request.nextUrl.clone();
     url.pathname = "/restaurant/admin/login";
     return NextResponse.redirect(url);

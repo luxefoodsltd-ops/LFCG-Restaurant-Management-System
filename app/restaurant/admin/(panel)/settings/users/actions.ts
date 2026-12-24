@@ -1,5 +1,6 @@
 "use server";
 
+import { headers } from "next/headers";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { isCrossBusinessRole } from "@/lib/permissions";
@@ -44,6 +45,15 @@ async function requireMember(restaurantId: string) {
     return { error: "You do not have access to this restaurant." as string | null };
   }
   return { error: null as string | null };
+}
+
+/** Absolute URL the invitation link should land on once verified. */
+async function setPasswordRedirectUrl(): Promise<string | undefined> {
+  const headerList = await headers();
+  const host = headerList.get("host");
+  if (!host) return undefined;
+  const proto = headerList.get("x-forwarded-proto") ?? "https";
+  return `${proto}://${host}/restaurant/admin/set-password`;
 }
 
 /** Keeps the staff directory in sync so invites + users show up in the list. */
@@ -99,6 +109,7 @@ export async function inviteStaffUser(input: StaffInput): Promise<UserActionResu
         role: input.role,
         restaurant_id: input.restaurantId,
       },
+      redirectTo: await setPasswordRedirectUrl(),
     });
 
     const userId = invite.data?.user?.id ?? null;

@@ -89,7 +89,7 @@ export default function UsersSettingsPage() {
 
   const { rows, update, remove, refresh } = useSupabaseTable<StaffRow>(
     "staff_directory",
-    { restaurantId, businessId: activeBusinessId, orderBy: { column: "full_name" } },
+    { restaurantId, orderBy: { column: "full_name" } },
   );
 
   const { rows: roleRows } = useSupabaseTable<RoleRow>("roles", {

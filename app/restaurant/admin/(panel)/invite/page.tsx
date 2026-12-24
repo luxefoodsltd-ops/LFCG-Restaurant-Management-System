@@ -42,13 +42,12 @@ type Invite = {
 
 export default function InvitePage() {
   const { restaurant } = usePanelUser();
-  const { activeBusinessId, businesses } = useActiveBusiness();
+  const { businesses } = useActiveBusiness();
   const restaurantId = restaurant?.id ?? null;
   const { toast } = useToast();
 
   const { rows, remove, refresh } = useSupabaseTable<StaffRow>("staff_directory", {
     restaurantId,
-    businessId: activeBusinessId,
     orderBy: { column: "full_name" },
   });
 
