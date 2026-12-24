@@ -79,32 +79,102 @@ async function upsertDirectory(
 
 /** Sends a real Supabase invitation email and records the pending membership. */
 export async function inviteStaffUser(input: StaffInput): Promise<UserActionResult> {
-  const fullName = input.fullName.trim();
-  const email = input.email.trim().toLowerCase();
-  if (!input.restaurantId) return { error: "Restaurant not loaded yet." };
-  if (!fullName) return { error: "Please enter the user's full name." };
-  if (!email) return { error: "Please enter an email address." };
+  try {
+    const fullName = input.fullName.trim();
+    const email = input.email.trim().toLowerCase();
+    if (!input.restaurantId) return { error: "Restaurant not loaded yet." };
+    if (!fullName) return { error: "Please enter the user's full name." };
+    if (!email) return { error: "Please enter an email address." };
 
-  const guard = await requireMember(input.restaurantId);
-  if (guard.error) return { error: guard.error };
+    const guard = await requireMember(input.restaurantId);
+    if (guard.error) return { error: guard.error };
 
-  const assignmentError = assertAssignment(input.role, input.businessId);
-  if (assignmentError) return { error: assignmentError };
+    const assignmentError = assertAssignment(input.role, input.businessId);
+    if (assignmentError) return { error: assignmentError };
 
-  const admin = createAdminClient();
-  const invite = await admin.auth.admin.inviteUserByEmail(email, {
-    data: {
+    const admin = createAdminClient();
+    const invite = await admin.auth.admin.inviteUserByEmail(email, {
+      data: {
+        full_name: fullName,
+        role: input.role,
+        restaurant_id: input.restaurantId,
+      },
+    });
+
+    const userId = invite.data?.user?.id ?? null;
+    if (userId) {
+      await admin
+        .from("profiles")
+        .upsert({ id: userId, full_name: fullName, email });
+      await admin.from("restaurant_members").upsert(
+        {
+          restaurant_id: input.restaurantId,
+          user_id: userId,
+          role: input.role,
+          business_id: isCrossBusinessRole(input.role) ? null : input.businessId ?? null,
+        },
+        { onConflict: "restaurant_id,user_id" },
+      );
+    }
+
+    await upsertDirectory(admin, input.restaurantId, input.businessId, {
       full_name: fullName,
+      email,
       role: input.role,
-      restaurant_id: input.restaurantId,
-    },
-  });
+      status: "invited",
+      user_id: userId,
+    });
 
-  const userId = invite.data?.user?.id ?? null;
-  if (userId) {
-    await admin
-      .from("profiles")
-      .upsert({ id: userId, full_name: fullName, email });
+    if (invite.error) {
+      return {
+        error: `Saved to the team directory, but the invite email failed: ${invite.error.message}`,
+      };
+    }
+    return { error: null };
+  } catch (err) {
+    return {
+      error: `Could not send the invitation: ${err instanceof Error ? err.message : String(err)}`,
+    };
+  }
+}
+
+/** Creates a ready-to-use account immediately (password set by the admin). */
+export async function addStaffUser(
+  input: StaffInput & { password: string },
+): Promise<UserActionResult> {
+  try {
+    const fullName = input.fullName.trim();
+    const email = input.email.trim().toLowerCase();
+    if (!input.restaurantId) return { error: "Restaurant not loaded yet." };
+    if (!fullName) return { error: "Please enter the user's full name." };
+    if (!email) return { error: "Please enter an email address." };
+    if (input.password.trim().length < 6) {
+      return { error: "Password must be at least 6 characters." };
+    }
+
+    const guard = await requireMember(input.restaurantId);
+    if (guard.error) return { error: guard.error };
+
+    const assignmentError = assertAssignment(input.role, input.businessId);
+    if (assignmentError) return { error: assignmentError };
+
+    const admin = createAdminClient();
+    const created = await admin.auth.admin.createUser({
+      email,
+      password: input.password,
+      email_confirm: true,
+      user_metadata: {
+        full_name: fullName,
+        role: input.role,
+        restaurant_id: input.restaurantId,
+      },
+    });
+    if (created.error || !created.data.user) {
+      return { error: created.error?.message ?? "Could not create the user." };
+    }
+
+    const userId = created.data.user.id;
+    await admin.from("profiles").upsert({ id: userId, full_name: fullName, email });
     await admin.from("restaurant_members").upsert(
       {
         restaurant_id: input.restaurantId,
@@ -114,78 +184,20 @@ export async function inviteStaffUser(input: StaffInput): Promise<UserActionResu
       },
       { onConflict: "restaurant_id,user_id" },
     );
-  }
+    await upsertDirectory(admin, input.restaurantId, input.businessId, {
+      full_name: fullName,
+      email,
+      role: input.role,
+      status: "active",
+      user_id: userId,
+    });
 
-  await upsertDirectory(admin, input.restaurantId, input.businessId, {
-    full_name: fullName,
-    email,
-    role: input.role,
-    status: "invited",
-    user_id: userId,
-  });
-
-  if (invite.error) {
+    return { error: null };
+  } catch (err) {
     return {
-      error: `Saved to the team directory, but the invite email failed: ${invite.error.message}`,
+      error: `Could not create the user: ${err instanceof Error ? err.message : String(err)}`,
     };
   }
-  return { error: null };
-}
-
-/** Creates a ready-to-use account immediately (password set by the admin). */
-export async function addStaffUser(
-  input: StaffInput & { password: string },
-): Promise<UserActionResult> {
-  const fullName = input.fullName.trim();
-  const email = input.email.trim().toLowerCase();
-  if (!input.restaurantId) return { error: "Restaurant not loaded yet." };
-  if (!fullName) return { error: "Please enter the user's full name." };
-  if (!email) return { error: "Please enter an email address." };
-  if (input.password.trim().length < 6) {
-    return { error: "Password must be at least 6 characters." };
-  }
-
-  const guard = await requireMember(input.restaurantId);
-  if (guard.error) return { error: guard.error };
-
-  const assignmentError = assertAssignment(input.role, input.businessId);
-  if (assignmentError) return { error: assignmentError };
-
-  const admin = createAdminClient();
-  const created = await admin.auth.admin.createUser({
-    email,
-    password: input.password,
-    email_confirm: true,
-    user_metadata: {
-      full_name: fullName,
-      role: input.role,
-      restaurant_id: input.restaurantId,
-    },
-  });
-  if (created.error || !created.data.user) {
-    return { error: created.error?.message ?? "Could not create the user." };
-  }
-
-  const userId = created.data.user.id;
-  await admin.from("profiles").upsert({ id: userId, full_name: fullName, email });
-  await admin.from("restaurant_members").upsert(
-    {
-      restaurant_id: input.restaurantId,
-      user_id: userId,
-      role: input.role,
-      business_id: isCrossBusinessRole(input.role) ? null : input.businessId ?? null,
-    },
-    { onConflict: "restaurant_id,user_id" },
-  );
-  await upsertDirectory(admin, input.restaurantId, input.businessId, {
-    full_name: fullName,
-    email,
-    role: input.role,
-    status: "active",
-    user_id: userId,
-  });
-
-  return { error: null };
 }
 
 /**
