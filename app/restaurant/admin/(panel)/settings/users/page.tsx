@@ -1,0 +1,556 @@
+"use client";
+
+import { useCallback, useMemo, useState } from "react";
+import { Mail, Pencil, Plus, Send, Trash2, UserPlus } from "lucide-react";
+import { PageHeader } from "@/components/ui/page-header";
+import { Card } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Modal } from "@/components/ui/modal";
+import { Field, Input, Select } from "@/components/ui/input";
+import { DataTable, type Column } from "@/components/ui/data-table";
+import { usePanelUser } from "@/components/providers/panel-user-provider";
+import { useActiveBusiness } from "@/components/providers/business-provider";
+import { useToast } from "@/components/providers/toast-provider";
+import { useSupabaseTable } from "@/lib/hooks/use-supabase-table";
+import { formatDate } from "@/lib/format";
+import { addStaffUser, inviteStaffUser, setStaffAccess } from "./actions";
+import { BUILT_IN_ROLES, isCrossBusinessRole } from "@/lib/permissions";
+
+type User = {
+  id: string;
+  userId: string | null;
+  name: string;
+  email: string;
+  role: string;
+  status: "Active" | "Invited" | "Suspended";
+  added: string | null;
+  businessId: string | null;
+};
+
+type StaffRow = {
+  id: string;
+  user_id: string | null;
+  full_name: string;
+  email: string | null;
+  role: string | null;
+  status: string | null;
+  created_at: string | null;
+  business_id: string | null;
+};
+
+type RoleRow = {
+  id: string;
+  name: string;
+};
+
+type ModalMode = "add" | "invite" | "edit";
+
+type FormState = {
+  name: string;
+  email: string;
+  role: string;
+  status: string;
+  password: string;
+  businessId: string;
+};
+
+const statusOptions = ["Active", "Invited", "Suspended"];
+
+const emptyForm: FormState = {
+  name: "",
+  email: "",
+  role: "Cashier",
+  status: "Active",
+  password: "",
+  businessId: "",
+};
+
+const roleTone: Record<string, "primary" | "info" | "warning" | "neutral"> = {
+  Owner: "primary",
+  Admin: "primary",
+  Manager: "info",
+  Cashier: "warning",
+  Server: "neutral",
+  Kitchen: "neutral",
+};
+
+const statusTone: Record<User["status"], "success" | "warning" | "danger"> = {
+  Active: "success",
+  Invited: "warning",
+  Suspended: "danger",
+};
+
+export default function UsersSettingsPage() {
+  const { restaurant } = usePanelUser();
+  const { activeBusinessId, businesses } = useActiveBusiness();
+  const restaurantId = restaurant?.id ?? null;
+  const { toast } = useToast();
+
+  const { rows, update, remove, refresh } = useSupabaseTable<StaffRow>(
+    "staff_directory",
+    { restaurantId, businessId: activeBusinessId, orderBy: { column: "full_name" } },
+  );
+
+  const { rows: roleRows } = useSupabaseTable<RoleRow>("roles", {
+    restaurantId,
+    orderBy: { column: "name" },
+  });
+
+  const roleOptions = useMemo(() => {
+    const names = new Set<string>(BUILT_IN_ROLES);
+    for (const role of roleRows) if (role.name) names.add(role.name);
+    const extras = [...names]
+      .filter((name) => !BUILT_IN_ROLES.includes(name))
+      .sort();
+    return [...BUILT_IN_ROLES.filter((name) => names.has(name)), ...extras];
+  }, [roleRows]);
+
+  const users = useMemo<User[]>(
+    () =>
+      rows.map((row) => ({
+        id: row.id,
+        userId: row.user_id,
+        name: row.full_name,
+        email: row.email ?? "",
+        role: row.role ?? "",
+        status: (row.status as User["status"] | null) ?? "Active",
+        added: row.created_at,
+        businessId: row.business_id,
+      })),
+    [rows],
+  );
+
+  const businessName = useCallback(
+    (id: string | null) =>
+      id ? businesses.find((business) => business.id === id)?.name ?? "—" : "All businesses",
+    [businesses],
+  );
+
+  const [query, setQuery] = useState("");
+  const [roleFilter, setRoleFilter] = useState("all");
+  const [open, setOpen] = useState(false);
+  const [mode, setMode] = useState<ModalMode>("invite");
+  const [editing, setEditing] = useState<User | null>(null);
+  const [form, setForm] = useState<FormState>(emptyForm);
+  const [saving, setSaving] = useState(false);
+
+  const filtered = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return users.filter((user) => {
+      if (roleFilter !== "all" && user.role !== roleFilter) return false;
+      if (!needle) return true;
+      return (
+        user.name.toLowerCase().includes(needle) ||
+        user.email.toLowerCase().includes(needle)
+      );
+    });
+  }, [users, query, roleFilter]);
+
+  function openAdd() {
+    setMode("add");
+    setEditing(null);
+    setForm({ ...emptyForm, businessId: activeBusinessId ?? "" });
+    setOpen(true);
+  }
+
+  function openInvite() {
+    setMode("invite");
+    setEditing(null);
+    setForm({ ...emptyForm, businessId: activeBusinessId ?? "" });
+    setOpen(true);
+  }
+
+  function openEdit(user: User) {
+    setMode("edit");
+    setEditing(user);
+    setForm({
+      name: user.name,
+      email: user.email,
+      role: roleOptions.includes(user.role) ? user.role : roleOptions[0],
+      status: statusOptions.includes(user.status) ? user.status : statusOptions[0],
+      password: "",
+      businessId: user.businessId ?? activeBusinessId ?? "",
+    });
+    setOpen(true);
+  }
+
+  async function submit() {
+    if (!restaurantId) {
+      toast("Restaurant not loaded yet.", "danger");
+      return;
+    }
+    const name = form.name.trim();
+    const email = form.email.trim();
+    if (!name) {
+      toast("Please enter the user's full name.", "danger");
+      return;
+    }
+    if (!email) {
+      toast("Please enter an email address.", "danger");
+      return;
+    }
+    if (mode === "add" && form.password.trim().length < 6) {
+      toast("Password must be at least 6 characters.", "danger");
+      return;
+    }
+    if (!isCrossBusinessRole(form.role) && !form.businessId) {
+      toast("Select the business this user is allowed to access.", "danger");
+      return;
+    }
+
+    setSaving(true);
+    try {
+      if (mode === "edit" && editing) {
+        const { error } = await update(editing.id, {
+          full_name: name,
+          email,
+          role: form.role,
+          status: form.status,
+          business_id: form.businessId || null,
+        });
+        if (error) {
+          toast(error, "danger");
+          return;
+        }
+        if (editing.userId) {
+          const accessResult = await setStaffAccess({
+            restaurantId,
+            userId: editing.userId,
+            role: form.role,
+            businessId: form.businessId || null,
+          });
+          if (accessResult.error) {
+            toast(accessResult.error, "danger");
+            return;
+          }
+        }
+        toast("Changes saved.", "success");
+      } else if (mode === "invite") {
+        const { error } = await inviteStaffUser({
+          restaurantId,
+          businessId: form.businessId || null,
+          fullName: name,
+          email,
+          role: form.role,
+        });
+        if (error) {
+          toast(error, "danger");
+          return;
+        }
+        toast("Invitation sent.", "success");
+      } else {
+        const { error } = await addStaffUser({
+          restaurantId,
+          businessId: form.businessId || null,
+          fullName: name,
+          email,
+          role: form.role,
+          password: form.password,
+        });
+        if (error) {
+          toast(error, "danger");
+          return;
+        }
+        toast("User added.", "success");
+      }
+      setOpen(false);
+      setEditing(null);
+      setForm(emptyForm);
+      await refresh();
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleResend(user: User) {
+    if (!restaurantId || !user.email) {
+      toast("This user has no email on file.", "danger");
+      return;
+    }
+    const { error } = await inviteStaffUser({
+      restaurantId,
+      businessId: isCrossBusinessRole(user.role) ? null : user.businessId,
+      fullName: user.name,
+      email: user.email,
+      role: user.role,
+    });
+    if (error) {
+      toast(error, "danger");
+      return;
+    }
+    toast("Invitation re-sent.", "success");
+    await refresh();
+  }
+
+  async function handleDelete(user: User) {
+    const { error } = await remove(user.id);
+    if (error) {
+      toast(error, "danger");
+      return;
+    }
+    toast("User removed.", "danger");
+  }
+
+  const columns: Column<User>[] = [
+    {
+      key: "name",
+      header: "Name",
+      render: (row) => (
+        <span className="font-medium text-foreground">{row.name}</span>
+      ),
+    },
+    {
+      key: "email",
+      header: "Email",
+      render: (row) => (
+        <span className="flex items-center gap-2">
+          <Mail className="h-4 w-4 text-muted" />
+          {row.email || "—"}
+        </span>
+      ),
+    },
+    {
+      key: "role",
+      header: "Role",
+      render: (row) => <Badge tone={roleTone[row.role] ?? "neutral"}>{row.role || "—"}</Badge>,
+    },
+    {
+      key: "business",
+      header: "Business",
+      render: (row) =>
+        isCrossBusinessRole(row.role) ? (
+          <span className="text-muted">All businesses</span>
+        ) : (
+          businessName(row.businessId)
+        ),
+    },
+    {
+      key: "status",
+      header: "Status",
+      render: (row) => <Badge tone={statusTone[row.status]}>{row.status}</Badge>,
+    },
+    {
+      key: "added",
+      header: "Added",
+      render: (row) => formatDate(row.added),
+    },
+    {
+      key: "__actions",
+      header: "",
+      className: "text-right",
+      render: (row) => (
+        <div className="flex justify-end gap-2">
+          {row.status === "Invited" ? (
+            <Button variant="outline" size="sm" onClick={() => handleResend(row)}>
+              <Send className="h-3.5 w-3.5" />
+              Resend
+            </Button>
+          ) : null}
+          <Button variant="ghost" size="sm" onClick={() => openEdit(row)}>
+            <Pencil className="h-3.5 w-3.5" />
+            Edit
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="text-danger hover:bg-red-50"
+            onClick={() => handleDelete(row)}
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            Delete
+          </Button>
+        </div>
+      ),
+    },
+  ];
+
+  const modalTitle =
+    mode === "add" ? "Add user" : mode === "invite" ? "Invite user" : "Edit user";
+  const modalDescription =
+    mode === "add"
+      ? "Create an account the user can sign in with right away."
+      : mode === "invite"
+        ? "Send a panel invitation email and add them to your team directory."
+        : "Update this team member's details.";
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Users"
+        description="Manage staff accounts and their access to the platform."
+        actions={
+          <>
+            <Button variant="outline" onClick={openInvite}>
+              <Send className="h-4 w-4" />
+              Invite user
+            </Button>
+            <Button onClick={openAdd}>
+              <UserPlus className="h-4 w-4" />
+              Add user
+            </Button>
+          </>
+        }
+      />
+
+      <Card>
+        <div className="flex flex-col gap-3 border-b border-border p-4 sm:flex-row sm:items-center sm:justify-between">
+          <Input
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Search users..."
+            className="sm:max-w-xs"
+          />
+          <Select
+            value={roleFilter}
+            onChange={(event) => setRoleFilter(event.target.value)}
+            className="sm:w-52"
+          >
+            <option value="all">All roles</option>
+            {roleOptions.map((option) => (
+              <option key={option} value={option}>
+                {option}
+              </option>
+            ))}
+          </Select>
+        </div>
+        <DataTable
+          columns={columns}
+          rows={filtered}
+          getRowKey={(row) => row.id}
+          empty={
+            <p className="text-sm text-muted">
+              No users yet. Use “Add user” or “Invite user” to get started.
+            </p>
+          }
+        />
+      </Card>
+
+      <Modal
+        open={open}
+        onClose={() => setOpen(false)}
+        title={modalTitle}
+        description={modalDescription}
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setOpen(false)} disabled={saving}>
+              Cancel
+            </Button>
+            <Button onClick={submit} disabled={saving}>
+              {mode === "add" ? (
+                <>
+                  <Plus className="h-4 w-4" />
+                  {saving ? "Adding..." : "Add user"}
+                </>
+              ) : mode === "invite" ? (
+                <>
+                  <Send className="h-4 w-4" />
+                  {saving ? "Sending..." : "Send invite"}
+                </>
+              ) : saving ? (
+                "Saving..."
+              ) : (
+                "Save changes"
+              )}
+            </Button>
+          </>
+        }
+      >
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="sm:col-span-2">
+            <Field label="Full name">
+              <Input
+                value={form.name}
+                onChange={(event) =>
+                  setForm((prev) => ({ ...prev, name: event.target.value }))
+                }
+                placeholder="e.g. Mariama Turay"
+              />
+            </Field>
+          </div>
+          <div className="sm:col-span-2">
+            <Field label="Email address">
+              <Input
+                type="email"
+                value={form.email}
+                onChange={(event) =>
+                  setForm((prev) => ({ ...prev, email: event.target.value }))
+                }
+                placeholder="name@luxefoodsltd.com"
+              />
+            </Field>
+          </div>
+          <Field label="Role">
+            <Select
+              value={form.role}
+              onChange={(event) =>
+                setForm((prev) => ({ ...prev, role: event.target.value }))
+              }
+            >
+              {roleOptions.map((option) => (
+                <option key={option} value={option}>
+                  {option}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field
+            label="Business access"
+            hint={
+              isCrossBusinessRole(form.role)
+                ? "This role can access every business."
+                : "The user will only log in to this business."
+            }
+          >
+            <Select
+              value={form.businessId}
+              disabled={isCrossBusinessRole(form.role)}
+              onChange={(event) =>
+                setForm((prev) => ({ ...prev, businessId: event.target.value }))
+              }
+            >
+              <option value="">
+                {isCrossBusinessRole(form.role) ? "All businesses" : "Select a business"}
+              </option>
+              {businesses.map((business) => (
+                <option key={business.id} value={business.id}>
+                  {business.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          {mode === "edit" ? (
+            <Field label="Status">
+              <Select
+                value={form.status}
+                onChange={(event) =>
+                  setForm((prev) => ({ ...prev, status: event.target.value }))
+                }
+              >
+                {statusOptions.map((option) => (
+                  <option key={option} value={option}>
+                    {option}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          ) : null}
+          {mode === "add" ? (
+            <div className="sm:col-span-2">
+              <Field label="Temporary password" hint="At least 6 characters.">
+                <Input
+                  type="password"
+                  value={form.password}
+                  onChange={(event) =>
+                    setForm((prev) => ({ ...prev, password: event.target.value }))
+                  }
+                  placeholder="Set a password for this user"
+                />
+              </Field>
+            </div>
+          ) : null}
+        </div>
+      </Modal>
+    </div>
+  );
+}

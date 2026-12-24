@@ -1,0 +1,222 @@
+"use server";
+
+import { createAdminClient } from "@/lib/supabase/admin";
+import { createClient } from "@/lib/supabase/server";
+import { isCrossBusinessRole } from "@/lib/permissions";
+
+export type UserActionResult = { error: string | null };
+
+type StaffInput = {
+  restaurantId: string;
+  businessId: string | null;
+  fullName: string;
+  email: string;
+  role: string;
+};
+
+/**
+ * Every non-admin member must be tied to exactly one business. Owner/Admin
+ * roles are cross-business and therefore need no assignment.
+ */
+function assertAssignment(role: string, businessId: string | null): string | null {
+  if (isCrossBusinessRole(role)) return null;
+  if (!businessId) return "Select the business this user is allowed to access.";
+  return null;
+}
+
+/** Confirms the caller is signed in and belongs to the restaurant. */
+async function requireMember(restaurantId: string) {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) {
+    return { error: "You must be signed in to manage users." as string | null };
+  }
+  const admin = createAdminClient();
+  const { data: membership } = await admin
+    .from("restaurant_members")
+    .select("id")
+    .eq("restaurant_id", restaurantId)
+    .eq("user_id", user.id)
+    .maybeSingle();
+  if (!membership) {
+    return { error: "You do not have access to this restaurant." as string | null };
+  }
+  return { error: null as string | null };
+}
+
+/** Keeps the staff directory in sync so invites + users show up in the list. */
+async function upsertDirectory(
+  admin: ReturnType<typeof createAdminClient>,
+  restaurantId: string,
+  businessId: string | null,
+  values: {
+    full_name: string;
+    email: string;
+    role: string;
+    status: string;
+    user_id?: string | null;
+  },
+) {
+  let lookup = admin
+    .from("staff_directory")
+    .select("id")
+    .eq("restaurant_id", restaurantId)
+    .eq("email", values.email);
+  lookup = businessId
+    ? lookup.eq("business_id", businessId)
+    : lookup.is("business_id", null);
+  const { data: existing } = await lookup.maybeSingle();
+  if (existing?.id) {
+    await admin.from("staff_directory").update(values).eq("id", existing.id);
+  } else {
+    await admin
+      .from("staff_directory")
+      .insert({ restaurant_id: restaurantId, business_id: businessId, ...values });
+  }
+}
+
+/** Sends a real Supabase invitation email and records the pending membership. */
+export async function inviteStaffUser(input: StaffInput): Promise<UserActionResult> {
+  const fullName = input.fullName.trim();
+  const email = input.email.trim().toLowerCase();
+  if (!input.restaurantId) return { error: "Restaurant not loaded yet." };
+  if (!fullName) return { error: "Please enter the user's full name." };
+  if (!email) return { error: "Please enter an email address." };
+
+  const guard = await requireMember(input.restaurantId);
+  if (guard.error) return { error: guard.error };
+
+  const assignmentError = assertAssignment(input.role, input.businessId);
+  if (assignmentError) return { error: assignmentError };
+
+  const admin = createAdminClient();
+  const invite = await admin.auth.admin.inviteUserByEmail(email, {
+    data: {
+      full_name: fullName,
+      role: input.role,
+      restaurant_id: input.restaurantId,
+    },
+  });
+
+  const userId = invite.data?.user?.id ?? null;
+  if (userId) {
+    await admin
+      .from("profiles")
+      .upsert({ id: userId, full_name: fullName, email });
+    await admin.from("restaurant_members").upsert(
+      {
+        restaurant_id: input.restaurantId,
+        user_id: userId,
+        role: input.role,
+        business_id: isCrossBusinessRole(input.role) ? null : input.businessId ?? null,
+      },
+      { onConflict: "restaurant_id,user_id" },
+    );
+  }
+
+  await upsertDirectory(admin, input.restaurantId, input.businessId, {
+    full_name: fullName,
+    email,
+    role: input.role,
+    status: "invited",
+    user_id: userId,
+  });
+
+  if (invite.error) {
+    return {
+      error: `Saved to the team directory, but the invite email failed: ${invite.error.message}`,
+    };
+  }
+  return { error: null };
+}
+
+/** Creates a ready-to-use account immediately (password set by the admin). */
+export async function addStaffUser(
+  input: StaffInput & { password: string },
+): Promise<UserActionResult> {
+  const fullName = input.fullName.trim();
+  const email = input.email.trim().toLowerCase();
+  if (!input.restaurantId) return { error: "Restaurant not loaded yet." };
+  if (!fullName) return { error: "Please enter the user's full name." };
+  if (!email) return { error: "Please enter an email address." };
+  if (input.password.trim().length < 6) {
+    return { error: "Password must be at least 6 characters." };
+  }
+
+  const guard = await requireMember(input.restaurantId);
+  if (guard.error) return { error: guard.error };
+
+  const assignmentError = assertAssignment(input.role, input.businessId);
+  if (assignmentError) return { error: assignmentError };
+
+  const admin = createAdminClient();
+  const created = await admin.auth.admin.createUser({
+    email,
+    password: input.password,
+    email_confirm: true,
+    user_metadata: {
+      full_name: fullName,
+      role: input.role,
+      restaurant_id: input.restaurantId,
+    },
+  });
+  if (created.error || !created.data.user) {
+    return { error: created.error?.message ?? "Could not create the user." };
+  }
+
+  const userId = created.data.user.id;
+  await admin.from("profiles").upsert({ id: userId, full_name: fullName, email });
+  await admin.from("restaurant_members").upsert(
+    {
+      restaurant_id: input.restaurantId,
+      user_id: userId,
+      role: input.role,
+      business_id: isCrossBusinessRole(input.role) ? null : input.businessId ?? null,
+    },
+    { onConflict: "restaurant_id,user_id" },
+  );
+  await upsertDirectory(admin, input.restaurantId, input.businessId, {
+    full_name: fullName,
+    email,
+    role: input.role,
+    status: "active",
+    user_id: userId,
+  });
+
+  return { error: null };
+}
+
+/**
+ * Updates a member's role and the single business they may access. Cross-
+ * business roles (Owner/Admin) are stored with a null business so they keep
+ * access to every unit.
+ */
+export async function setStaffAccess(input: {
+  restaurantId: string;
+  userId: string;
+  role: string;
+  businessId: string | null;
+}): Promise<UserActionResult> {
+  if (!input.restaurantId) return { error: "Restaurant not loaded yet." };
+  if (!input.userId) {
+    return { error: "This team member is not linked to an account yet." };
+  }
+  const assignmentError = assertAssignment(input.role, input.businessId);
+  if (assignmentError) return { error: assignmentError };
+  const guard = await requireMember(input.restaurantId);
+  if (guard.error) return { error: guard.error };
+
+  const admin = createAdminClient();
+  const { error } = await admin
+    .from("restaurant_members")
+    .update({
+      role: input.role,
+      business_id: isCrossBusinessRole(input.role) ? null : input.businessId,
+    })
+    .eq("restaurant_id", input.restaurantId)
+    .eq("user_id", input.userId);
+  if (error) return { error: error.message };
+  return { error: null };
+}
