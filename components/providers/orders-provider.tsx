@@ -16,7 +16,7 @@ import { useActiveBusiness } from "@/components/providers/business-provider";
 import { useToast } from "@/components/providers/toast-provider";
 import { playNotificationSound, primeNotificationSound } from "@/lib/notification-sound";
 import { formatCurrency } from "@/lib/format";
-import { SERVICE_CHARGE_RATE, type PaymentMethod } from "@/lib/payments";
+import type { PaymentMethod } from "@/lib/payments";
 
 export type OrderStatus =
   | "new"
@@ -89,7 +89,8 @@ export type AppNotification = {
 export type CreateOrderInput = {
   channel?: string;
   tableLabel?: string | null;
-  serviceChargeRate?: number;
+  /** Absolute service charge to add (already resolved from the settings). */
+  serviceCharge?: number;
   source?: string;
   createdByName?: string | null;
   paymentType?: PaymentMethod | null;
@@ -391,8 +392,7 @@ export function OrdersProvider({ children }: { children: ReactNode }) {
         (sum, item) => sum + item.quantity * item.unitPrice,
         0,
       );
-      const rate = input.serviceChargeRate ?? SERVICE_CHARGE_RATE;
-      const serviceCharge = subtotal * rate;
+      const serviceCharge = Math.max(0, input.serviceCharge ?? 0);
       const total = subtotal + serviceCharge;
       const code = `#${String(Date.now()).slice(-6)}`;
 

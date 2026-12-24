@@ -19,8 +19,15 @@ import {
   type LiveOrder,
 } from "@/components/providers/orders-provider";
 import { useSupabaseTable } from "@/lib/hooks/use-supabase-table";
+import { useAppSetting } from "@/lib/hooks/use-app-setting";
 import { formatCurrency } from "@/lib/format";
-import { SERVICE_CHARGE_RATE, type PaymentMethod } from "@/lib/payments";
+import type { PaymentMethod } from "@/lib/payments";
+import {
+  computeServiceCharge,
+  serviceChargeLabel,
+  SERVICE_CHARGE_DEFAULTS,
+  type ServiceChargeSettings,
+} from "@/lib/service-charge";
 
 type CategoryRow = {
   id: string;
@@ -97,6 +104,12 @@ export default function PosPage() {
   const { activeBusinessId } = useActiveBusiness();
   const { createOrder, saveSplitBill } = useOrders();
   const restaurantId = restaurant?.id ?? null;
+
+  const { value: serviceSettings } = useAppSetting<ServiceChargeSettings>(
+    "charge-service",
+    restaurantId,
+    SERVICE_CHARGE_DEFAULTS,
+  );
 
   const { rows: categoryRows } = useSupabaseTable<CategoryRow>("categories", {
     restaurantId,
@@ -175,7 +188,7 @@ export default function PosPage() {
     (sum, line) => sum + line.qty * line.unitPrice,
     0,
   );
-  const serviceCharge = subtotal * SERVICE_CHARGE_RATE;
+  const serviceCharge = computeServiceCharge(subtotal, serviceSettings, channel);
   const total = subtotal + serviceCharge;
   const itemCount = lineItems.reduce((sum, line) => sum + line.qty, 0);
 
@@ -245,7 +258,7 @@ export default function PosPage() {
     const order = await createOrder({
       channel,
       tableLabel: tableLabel.trim() || null,
-      serviceChargeRate: SERVICE_CHARGE_RATE,
+      serviceCharge,
       source: "pos",
       createdByName: user?.fullName ?? null,
       paymentType: isSplit ? null : (result.paymentType as PaymentMethod),
@@ -455,10 +468,12 @@ export default function PosPage() {
                 <span>Subtotal</span>
                 <span>{formatCurrency(subtotal)}</span>
               </div>
-              <div className="flex justify-between py-1 text-muted">
-                <span>Service charge (10%)</span>
-                <span>{formatCurrency(serviceCharge)}</span>
-              </div>
+              {serviceCharge > 0 ? (
+                <div className="flex justify-between py-1 text-muted">
+                  <span>{serviceChargeLabel(serviceSettings)}</span>
+                  <span>{formatCurrency(serviceCharge)}</span>
+                </div>
+              ) : null}
               <div className="mt-2 flex justify-between border-t border-border pt-3 text-base font-semibold text-foreground">
                 <span>Total</span>
                 <span>{formatCurrency(total)}</span>

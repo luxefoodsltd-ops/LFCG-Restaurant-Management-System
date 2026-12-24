@@ -16,6 +16,11 @@ import {
   X,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import {
+  computeServiceCharge,
+  serviceChargeLabel,
+  type ServiceChargeSettings,
+} from "@/lib/service-charge";
 import { AlertDialog } from "@/components/ui/alert-dialog";
 import { Modal } from "@/components/ui/modal";
 import { formatCurrency } from "@/lib/format";
@@ -82,8 +87,6 @@ type CartLine = {
   qty: number;
 };
 
-const SERVICE_CHARGE_RATE = 0.1;
-
 function readTableToken() {
   if (typeof window === "undefined") return "";
   return new URLSearchParams(window.location.search).get("t") ?? "";
@@ -127,6 +130,8 @@ export default function PublicOrderPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [allowSideChoice, setAllowSideChoice] = useState(false);
+  const [serviceSettings, setServiceSettings] =
+    useState<ServiceChargeSettings | null>(null);
   const [sides, setSides] = useState<Record<string, string>>({});
   const [sideAlert, setSideAlert] = useState<string | null>(null);
   const [confirmation, setConfirmation] = useState<{
@@ -271,6 +276,19 @@ export default function PublicOrderPage() {
       ),
     );
 
+    let chargeQuery = supabase
+      .from("app_settings")
+      .select("value")
+      .eq("restaurant_id", rid)
+      .eq("key", "charge-service");
+    chargeQuery = businessId
+      ? chargeQuery.eq("business_id", businessId)
+      : chargeQuery.is("business_id", null);
+    const { data: chargeRow } = await chargeQuery.maybeSingle();
+    setServiceSettings(
+      (chargeRow as { value?: ServiceChargeSettings } | null)?.value ?? null,
+    );
+
     setLoading(false);
   }, [supabase, slug]);
 
@@ -343,7 +361,7 @@ export default function PublicOrderPage() {
     (sum, line) => sum + line.qty * line.unitPrice,
     0,
   );
-  const serviceCharge = subtotal * SERVICE_CHARGE_RATE;
+  const serviceCharge = computeServiceCharge(subtotal, serviceSettings, "dine-in");
   const total = subtotal + serviceCharge;
 
   const sideOptions = useMemo(
@@ -942,10 +960,12 @@ export default function PublicOrderPage() {
                 <span>Subtotal</span>
                 <span>{money(subtotal, currency)}</span>
               </div>
-              <div className="flex justify-between text-stone-500">
-                <span>Service charge (10%)</span>
-                <span>{money(serviceCharge, currency)}</span>
-              </div>
+              {serviceCharge > 0 ? (
+                <div className="flex justify-between text-stone-500">
+                  <span>{serviceChargeLabel(serviceSettings)}</span>
+                  <span>{money(serviceCharge, currency)}</span>
+                </div>
+              ) : null}
               <div className="flex justify-between border-t border-amber-100 pt-2 text-base font-bold text-stone-900">
                 <span>Total</span>
                 <span>{money(total, currency)}</span>

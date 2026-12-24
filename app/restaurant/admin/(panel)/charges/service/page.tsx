@@ -10,22 +10,13 @@ import { Badge } from "@/components/ui/badge";
 import { usePanelUser } from "@/components/providers/panel-user-provider";
 import { useToast } from "@/components/providers/toast-provider";
 import { useAppSetting } from "@/lib/hooks/use-app-setting";
+import {
+  SERVICE_CHARGE_DEFAULTS,
+  type ServiceChargeChannel,
+  type ServiceChargeSettings,
+} from "@/lib/service-charge";
 
-type ChannelKey = "dineIn" | "takeaway" | "delivery";
-
-type ServiceSettings = {
-  enabled: string;
-  chargeType: string;
-  value: number;
-  channels: Record<ChannelKey, boolean>;
-};
-
-const DEFAULTS: ServiceSettings = {
-  enabled: "disabled",
-  chargeType: "percentage",
-  value: 5,
-  channels: { dineIn: true, takeaway: false, delivery: true },
-};
+type ChannelKey = ServiceChargeChannel;
 
 const CHANNELS: { key: ChannelKey; name: string; hint: string }[] = [
   { key: "dineIn", name: "Dine-in", hint: "Tables served in-restaurant" },
@@ -38,9 +29,13 @@ export default function ServiceChargePage() {
   const restaurantId = restaurant?.id ?? null;
   const { toast } = useToast();
   const { value, setValue, update, loading, saving, save } =
-    useAppSetting<ServiceSettings>("charge-service", restaurantId, DEFAULTS);
+    useAppSetting<ServiceChargeSettings>(
+      "charge-service",
+      restaurantId,
+      SERVICE_CHARGE_DEFAULTS,
+    );
 
-  const baseline = useRef<ServiceSettings | null>(null);
+  const baseline = useRef<ServiceChargeSettings | null>(null);
   useEffect(() => {
     if (!loading && baseline.current === null) baseline.current = value;
   }, [loading, value]);

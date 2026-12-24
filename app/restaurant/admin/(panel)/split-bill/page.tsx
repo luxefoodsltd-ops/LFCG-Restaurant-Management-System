@@ -66,6 +66,7 @@ export default function SplitBillPage() {
     ? order.items.reduce((sum, item) => sum + item.lineTotal, 0)
     : 0;
   const orderTotal = order?.total ?? 0;
+  const serviceCharge = Math.max(0, orderTotal - subtotal);
 
   const perGuest = useMemo(
     () =>
@@ -322,14 +323,12 @@ export default function SplitBillPage() {
                       <span>Subtotal</span>
                       <span>{formatCurrency(subtotal)}</span>
                     </div>
-                    <div className="flex justify-between text-muted">
-                      <span>Service charge</span>
-                      <span>
-                        {formatCurrency(
-                          Math.max(0, orderTotal - subtotal),
-                        )}
-                      </span>
-                    </div>
+                    {serviceCharge > 0 ? (
+                      <div className="flex justify-between text-muted">
+                        <span>Service charge</span>
+                        <span>{formatCurrency(serviceCharge)}</span>
+                      </div>
+                    ) : null}
                     <div className="flex justify-between border-t border-border pt-2 text-base font-semibold text-foreground">
                       <span>Total</span>
                       <span>{formatCurrency(orderTotal)}</span>
