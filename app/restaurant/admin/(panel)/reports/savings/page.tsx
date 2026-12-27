@@ -10,6 +10,7 @@ import {
   Trash2,
   Wallet,
 } from "lucide-react";
+import { summarizeAccounts } from "@/lib/savings";
 import { PageHeader } from "@/components/ui/page-header";
 import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -47,6 +48,12 @@ type SavingsEntryRow = {
   category_id: string | null;
   entry_date: string;
   sales_amount: number | string;
+  amount: number | string;
+};
+
+type SavingsWithdrawalRow = {
+  id: string;
+  account_id: string;
   amount: number | string;
 };
 
@@ -153,6 +160,14 @@ export default function SavingsReportPage() {
     businessId: activeBusinessId,
     select: "id, category_id",
   });
+  const { rows: withdrawalRows } = useSupabaseTable<SavingsWithdrawalRow>(
+    "savings_withdrawals",
+    {
+      restaurantId,
+      businessId: activeBusinessId,
+      select: "id, account_id, amount",
+    },
+  );
 
   const accountById = useMemo(
     () => new Map(accountRows.map((account) => [account.id, account.name])),
@@ -219,27 +234,33 @@ export default function SavingsReportPage() {
   // The remaining balance is the day's total sales after every deduction.
   const remaining = round2(totalSales - totalDeducted);
 
-  const accountBalances = useMemo(
-    () =>
-      accountRows.map((account) => {
-        const opening = Number(account.opening_balance) || 0;
-        const recorded = entries
-          .filter((entry) => entry.account_id === account.id)
-          .reduce((sum, entry) => sum + (Number(entry.amount) || 0), 0);
-        return {
-          id: account.id,
-          name: account.name,
-          opening,
-          recorded,
-          balance: round2(opening + recorded),
-        };
-      }),
-    [accountRows, entries],
-  );
+  const accountBalances = useMemo(() => {
+    const summary = summarizeAccounts(accountRows, entries, withdrawalRows);
+    const nameById = new Map(accountRows.map((account) => [account.id, account.name]));
+    return summary.map((account) => ({
+      ...account,
+      name: nameById.get(account.id) ?? "—",
+    }));
+  }, [accountRows, entries, withdrawalRows]);
   const totalBalance = useMemo(
     () => round2(accountBalances.reduce((sum, account) => sum + account.balance, 0)),
     [accountBalances],
   );
+  const totalSaved = useMemo(
+    () => round2(accountBalances.reduce((sum, account) => sum + account.saved, 0)),
+    [accountBalances],
+  );
+  const totalWithdrawn = useMemo(
+    () => round2(accountBalances.reduce((sum, account) => sum + account.withdrawn, 0)),
+    [accountBalances],
+  );
+  // Every paid order in this business, so "remaining apart from savings" reads as
+  // the share of all-time sales that was never set aside into a savings account.
+  const lifetimeSales = useMemo(
+    () => round2(paidOrders.reduce((sum, order) => sum + order.total, 0)),
+    [paidOrders],
+  );
+  const remainingApartFromSavings = round2(lifetimeSales - totalSaved);
 
   const ledger = useMemo<LedgerView[]>(
     () =>
@@ -560,26 +581,53 @@ export default function SavingsReportPage() {
               accountBalances.map((account) => (
                 <div
                   key={account.id}
-                  className="flex items-center justify-between gap-3"
+                  className="space-y-1 border-b border-border pb-3 last:border-0"
                 >
-                  <div className="min-w-0">
+                  <div className="flex items-center justify-between gap-3">
                     <p className="truncate font-medium text-foreground">{account.name}</p>
-                    <p className="text-xs text-muted">
-                      Opening {formatCurrency(account.opening)} · Saved{" "}
-                      {formatCurrency(account.recorded)}
-                    </p>
+                    <span className="font-semibold text-foreground">
+                      {formatCurrency(account.balance)}
+                    </span>
                   </div>
-                  <span className="font-semibold text-foreground">
-                    {formatCurrency(account.balance)}
-                  </span>
+                  <p className="text-xs text-muted">
+                    Saved {formatCurrency(account.saved)}
+                    {account.withdrawn > 0 ? (
+                      <> · Withdrawn {formatCurrency(account.withdrawn)}</>
+                    ) : null}
+                    {account.opening !== 0 ? (
+                      <> · Opening {formatCurrency(account.opening)}</>
+                    ) : null}
+                  </p>
                 </div>
               ))
             )}
-            <div className="flex items-center justify-between gap-3 border-t border-border pt-4">
-              <span className="font-medium text-foreground">Total balance</span>
-              <span className="font-semibold text-foreground">
-                {formatCurrency(totalBalance)}
-              </span>
+            <div className="space-y-2 border-t border-border pt-4">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-muted">Total saved</span>
+                <span className="font-medium tabular-nums text-foreground">
+                  {formatCurrency(totalSaved)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-muted">Total withdrawn &amp; payroll</span>
+                <span className="font-medium tabular-nums text-danger">
+                  -{formatCurrency(totalWithdrawn)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <span className="font-medium text-foreground">Total in savings</span>
+                <span className="font-semibold tabular-nums text-foreground">
+                  {formatCurrency(totalBalance)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <span className="font-medium text-foreground">
+                  Remaining apart from savings
+                </span>
+                <span className="font-semibold tabular-nums text-foreground">
+                  {formatCurrency(remainingApartFromSavings)}
+                </span>
+              </div>
             </div>
           </CardBody>
         </Card>

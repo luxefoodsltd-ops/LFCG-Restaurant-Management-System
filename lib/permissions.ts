@@ -32,6 +32,8 @@ export const PERMISSIONS: PermissionDefinition[] = [
 
   { id: "reports.view", label: "View reports & analytics", group: "Reports" },
 
+  { id: "savings.manage", label: "Manage savings, withdrawals & payroll", group: "Finance" },
+
   { id: "signage.manage", label: "Manage digital signage", group: "Digital Signage" },
 
   { id: "settings.manage", label: "Manage settings", group: "Administration" },

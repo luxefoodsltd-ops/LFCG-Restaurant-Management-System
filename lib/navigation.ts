@@ -7,6 +7,7 @@ import {
   Users,
   MonitorPlay,
   BarChart3,
+  PiggyBank,
   Settings as SettingsIcon,
   type LucideIcon,
 } from "lucide-react";
@@ -133,6 +134,17 @@ export const NAV_MODULES: NavModule[] = [
     ],
   },
   {
+    id: "savings",
+    label: "Savings & Payroll",
+    icon: PiggyBank,
+    links: [
+      { label: "Savings Report", href: `${base}/reports/savings`, permission: "reports.view" },
+      { label: "Savings Accounts", href: `${base}/settings/savings`, permission: "settings.manage" },
+      { label: "Withdrawals", href: `${base}/withdrawals`, permission: "savings.manage" },
+      { label: "Payroll", href: `${base}/payroll`, permission: "savings.manage" },
+    ],
+  },
+  {
     id: "reports",
     label: "Reports & Analytics",
     icon: BarChart3,
@@ -140,6 +152,7 @@ export const NAV_MODULES: NavModule[] = [
       { label: "Sales Report", href: `${base}/reports/sales`, permission: "reports.view" },
       { label: "Transactions", href: `${base}/reports/transactions`, permission: "reports.view" },
       { label: "Item Sales", href: `${base}/reports/item-sales`, permission: "reports.view" },
+      { label: "Category Sales", href: `${base}/reports/category-sales`, permission: "reports.view" },
       { label: "Daily Report", href: `${base}/reports/daily`, permission: "reports.view" },
       { label: "Savings", href: `${base}/reports/savings`, permission: "reports.view" },
       { label: "Cash Drawer", href: `${base}/reports/cash-drawer`, permission: "reports.view" },
