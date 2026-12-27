@@ -11,6 +11,7 @@ import { usePanelUser } from "@/components/providers/panel-user-provider";
 import { useActiveBusiness } from "@/components/providers/business-provider";
 import { useSupabaseTable } from "@/lib/hooks/use-supabase-table";
 import { formatDateTime } from "@/lib/format";
+import { isSignageDeviceOnline } from "@/lib/signage";
 
 type DeviceRow = {
   id: string;
@@ -39,7 +40,7 @@ export default function MultiViewPage() {
         id: row.id,
         name: row.name,
         location: row.location ?? "",
-        online: row.is_online,
+        online: isSignageDeviceOnline(row.is_online, row.last_seen_at),
         lastSeen: row.last_seen_at ?? "",
       })),
     [rows],
