@@ -8,6 +8,7 @@ import { useActiveBusiness } from "@/components/providers/business-provider";
 import { Button } from "@/components/ui/button";
 import { formatCurrency, formatDateTime } from "@/lib/format";
 import { paymentMethodLabel } from "@/lib/payments";
+import { deliveryBowlLabel } from "@/lib/delivery-bowl";
 
 export function ReceiptModal({
   order,
@@ -221,6 +222,12 @@ export function ReceiptModal({
                 <div className="flex justify-between">
                   <span>Service charge</span>
                   <span>{formatCurrency(order.serviceCharge)}</span>
+                </div>
+              ) : null}
+              {order.deliveryBowl > 0 ? (
+                <div className="flex justify-between">
+                  <span>{deliveryBowlLabel()}</span>
+                  <span>{formatCurrency(order.deliveryBowl)}</span>
                 </div>
               ) : null}
               {order.discount > 0 ? (

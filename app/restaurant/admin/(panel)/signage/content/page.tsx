@@ -12,7 +12,7 @@ import { useActiveBusiness } from "@/components/providers/business-provider";
 import { useToast } from "@/components/providers/toast-provider";
 import { useSupabaseTable } from "@/lib/hooks/use-supabase-table";
 import { createClient } from "@/lib/supabase/client";
-import { uploadPublicImage } from "@/lib/supabase/storage";
+import { uploadPublicFile, MAX_MEDIA_BYTES } from "@/lib/supabase/storage";
 import { cn } from "@/lib/utils";
 
 type MediaType = "Image" | "Video";
@@ -81,8 +81,9 @@ const fields: CrudField<Media>[] = [
     type: "image",
     span: 2,
     optional: true,
+    accept: "image/*,video/*",
     placeholder: "https://…/banner.jpg",
-    hint: "Upload an image, or paste a URL (images or video files).",
+    hint: "Upload an image or video, or paste a URL (images or video files).",
   },
 ];
 
@@ -124,10 +125,13 @@ export default function SignageContentPage() {
   }
 
   async function handleUpload(file: File) {
-    return uploadPublicImage(supabase, file, {
+    return uploadPublicFile(supabase, file, {
       bucket: "branding",
       folder: restaurantId ?? "shared",
       prefix: "signage",
+      maxBytes: MAX_MEDIA_BYTES,
+      allowedPrefixes: ["image/", "video/"],
+      kindLabel: "media (image or video)",
     });
   }
 

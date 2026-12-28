@@ -65,6 +65,7 @@ export type LiveOrder = {
   discount: number;
   tax: number;
   serviceCharge: number;
+  deliveryBowl: number;
   total: number;
   tableLabel: string | null;
   createdAt: string;
@@ -91,6 +92,8 @@ export type CreateOrderInput = {
   tableLabel?: string | null;
   /** Absolute service charge to add (already resolved from the settings). */
   serviceCharge?: number;
+  /** Absolute takeaway delivery bowl charge to add (already resolved). */
+  deliveryBowl?: number;
   source?: string;
   createdByName?: string | null;
   paymentType?: PaymentMethod | null;
@@ -167,6 +170,7 @@ export type OrderRow = {
   discount: number | string | null;
   tax: number | string | null;
   service_charge: number | string | null;
+  delivery_bowl_charge: number | string | null;
   total: number | string | null;
   table_label: string | null;
   created_at: string;
@@ -209,6 +213,7 @@ export function mapOrder(row: OrderRow): LiveOrder {
     discount: toNumber(row.discount),
     tax: toNumber(row.tax),
     serviceCharge: toNumber(row.service_charge),
+    deliveryBowl: toNumber(row.delivery_bowl_charge),
     total: toNumber(row.total),
     tableLabel: row.table_label,
     createdAt: row.created_at,
@@ -232,7 +237,7 @@ export function mapOrder(row: OrderRow): LiveOrder {
 }
 
 export const ORDER_SELECT =
-  "id, code, channel, status, subtotal, discount, tax, service_charge, total, table_label, created_at, completed_at, created_by_name, business_id, source, is_split, payment_status, payment_type, amount_paid, change_due, customers(full_name), order_items(id, menu_item_id, name, quantity, unit_price, line_total, note)";
+  "id, code, channel, status, subtotal, discount, tax, service_charge, delivery_bowl_charge, total, table_label, created_at, completed_at, created_by_name, business_id, source, is_split, payment_status, payment_type, amount_paid, change_due, customers(full_name), order_items(id, menu_item_id, name, quantity, unit_price, line_total, note)";
 
 export function OrdersProvider({ children }: { children: ReactNode }) {
   const { restaurant } = usePanelUser();
@@ -393,7 +398,8 @@ export function OrdersProvider({ children }: { children: ReactNode }) {
         0,
       );
       const serviceCharge = Math.max(0, input.serviceCharge ?? 0);
-      const total = subtotal + serviceCharge;
+      const deliveryBowl = Math.max(0, input.deliveryBowl ?? 0);
+      const total = subtotal + serviceCharge + deliveryBowl;
       const code = `#${String(Date.now()).slice(-6)}`;
 
       const { data: order, error } = await supabase
@@ -406,6 +412,7 @@ export function OrdersProvider({ children }: { children: ReactNode }) {
           status: "new",
           subtotal,
           service_charge: serviceCharge,
+          delivery_bowl_charge: deliveryBowl,
           total,
           table_label: input.tableLabel ?? null,
           source: input.source ?? "pos",
@@ -458,6 +465,7 @@ export function OrdersProvider({ children }: { children: ReactNode }) {
         discount: 0,
         tax: 0,
         serviceCharge,
+        deliveryBowl,
         total,
         tableLabel: input.tableLabel ?? null,
         createdAt: new Date().toISOString(),

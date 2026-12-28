@@ -105,6 +105,7 @@ export const NAV_MODULES: NavModule[] = [
       { label: "Delivery Charges", href: `${base}/charges/delivery`, permission: "charges.manage" },
       { label: "Cash on Delivery", href: `${base}/charges/cod`, permission: "charges.manage" },
       { label: "Service Charge", href: `${base}/charges/service`, permission: "charges.manage" },
+      { label: "Delivery Bowl", href: `${base}/charges/bowl`, permission: "charges.manage" },
       { label: "GST", href: `${base}/charges/gst`, permission: "charges.manage" },
       { label: "Tourism Levy", href: `${base}/charges/tourism`, permission: "charges.manage" },
     ],

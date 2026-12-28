@@ -11,6 +11,7 @@ import { useOrders } from "@/components/providers/orders-provider";
 import { useToast } from "@/components/providers/toast-provider";
 import { formatCurrency } from "@/lib/format";
 import { PAYMENT_METHODS, type PaymentMethod } from "@/lib/payments";
+import { deliveryBowlLabel } from "@/lib/delivery-bowl";
 import { cn } from "@/lib/utils";
 
 const MAX_GUESTS = 10;
@@ -66,7 +67,12 @@ export default function SplitBillPage() {
     ? order.items.reduce((sum, item) => sum + item.lineTotal, 0)
     : 0;
   const orderTotal = order?.total ?? 0;
-  const serviceCharge = Math.max(0, orderTotal - subtotal);
+  const serviceCharge = order?.serviceCharge ?? 0;
+  const deliveryBowl = order?.deliveryBowl ?? 0;
+  const otherCharges = Math.max(
+    0,
+    orderTotal - subtotal - serviceCharge - deliveryBowl,
+  );
 
   const perGuest = useMemo(
     () =>
@@ -327,6 +333,18 @@ export default function SplitBillPage() {
                       <div className="flex justify-between text-muted">
                         <span>Service charge</span>
                         <span>{formatCurrency(serviceCharge)}</span>
+                      </div>
+                    ) : null}
+                    {deliveryBowl > 0 ? (
+                      <div className="flex justify-between text-muted">
+                        <span>{deliveryBowlLabel()}</span>
+                        <span>{formatCurrency(deliveryBowl)}</span>
+                      </div>
+                    ) : null}
+                    {otherCharges > 0 ? (
+                      <div className="flex justify-between text-muted">
+                        <span>Other charges</span>
+                        <span>{formatCurrency(otherCharges)}</span>
                       </div>
                     ) : null}
                     <div className="flex justify-between border-t border-border pt-2 text-base font-semibold text-foreground">

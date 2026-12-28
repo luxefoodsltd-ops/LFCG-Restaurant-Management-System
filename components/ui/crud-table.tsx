@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState, type ReactNode } from "react";
-import { Image as ImageIcon, Loader2, Plus, Search, Trash2, UploadCloud } from "lucide-react";
+import { Image as ImageIcon, Film, Loader2, Plus, Search, Trash2, UploadCloud } from "lucide-react";
 import { Button } from "./button";
 import { Card } from "./card";
 import { DataTable, type Column } from "./data-table";
@@ -33,6 +33,8 @@ export type CrudField<T> = {
   hint?: string;
   span?: 1 | 2;
   step?: string;
+  /** Accepted file types for image/media fields, e.g. "image/*,video/*". */
+  accept?: string;
   /** When true the field is not required to save the record. */
   optional?: boolean;
 };
@@ -549,8 +551,12 @@ function ImageFieldControl<T extends { id: string }>({
       <div className="flex items-center gap-3 rounded-xl border border-dashed border-border bg-background p-3">
         <span className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-primary-light text-primary">
           {value ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={value} alt={field.label} className="h-full w-full object-cover" />
+            isVideoMedia(value, field) ? (
+              <Film className="h-6 w-6" />
+            ) : (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={value} alt={field.label} className="h-full w-full object-cover" />
+            )
           ) : (
             <ImageIcon className="h-6 w-6" />
           )}
@@ -559,7 +565,7 @@ function ImageFieldControl<T extends { id: string }>({
           <input
             ref={inputRef}
             type="file"
-            accept="image/*"
+            accept={field.accept ?? "image/*"}
             className="hidden"
             onChange={handleFile}
           />
@@ -604,4 +610,12 @@ function ImageFieldControl<T extends { id: string }>({
 
 function capitalize(value: string) {
   return value.charAt(0).toUpperCase() + value.slice(1);
+}
+
+const IMAGE_EXTENSION = /\.(png|jpe?g|gif|webp|avif|svg|bmp)(\?|#|$)/i;
+
+/** True when a media field that accepts video is holding a (likely) video URL. */
+function isVideoMedia<T extends { id: string }>(value: string, field: CrudField<T>) {
+  if (!field.accept?.includes("video")) return false;
+  return !IMAGE_EXTENSION.test(value);
 }

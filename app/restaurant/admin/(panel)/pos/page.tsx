@@ -28,6 +28,12 @@ import {
   SERVICE_CHARGE_DEFAULTS,
   type ServiceChargeSettings,
 } from "@/lib/service-charge";
+import {
+  computeDeliveryBowl,
+  deliveryBowlLabel,
+  DELIVERY_BOWL_DEFAULTS,
+  type DeliveryBowlSettings,
+} from "@/lib/delivery-bowl";
 
 type CategoryRow = {
   id: string;
@@ -71,6 +77,7 @@ type CartLine = {
   itemId: string;
   optionId: string | null;
   name: string;
+  category: string;
   unitPrice: number;
   qty: number;
 };
@@ -109,6 +116,12 @@ export default function PosPage() {
     "charge-service",
     restaurantId,
     SERVICE_CHARGE_DEFAULTS,
+  );
+
+  const { value: bowlSettings } = useAppSetting<DeliveryBowlSettings>(
+    "charge-bowl",
+    restaurantId,
+    DELIVERY_BOWL_DEFAULTS,
   );
 
   const { rows: categoryRows } = useSupabaseTable<CategoryRow>("categories", {
@@ -189,7 +202,16 @@ export default function PosPage() {
     0,
   );
   const serviceCharge = computeServiceCharge(subtotal, serviceSettings, channel);
-  const total = subtotal + serviceCharge;
+  const deliveryBowl = computeDeliveryBowl(
+    lineItems.map((line) => ({
+      unitPrice: line.unitPrice,
+      quantity: line.qty,
+      category: line.category,
+    })),
+    bowlSettings,
+    channel,
+  );
+  const total = subtotal + serviceCharge + deliveryBowl;
   const itemCount = lineItems.reduce((sum, line) => sum + line.qty, 0);
 
   function addLine(item: MenuItem, option: MenuOption | null) {
@@ -207,6 +229,7 @@ export default function PosPage() {
               itemId: item.id,
               optionId: option?.id ?? null,
               name,
+              category: item.category,
               unitPrice,
               qty: 1,
             },
@@ -259,6 +282,7 @@ export default function PosPage() {
       channel,
       tableLabel: tableLabel.trim() || null,
       serviceCharge,
+      deliveryBowl,
       source: "pos",
       createdByName: user?.fullName ?? null,
       paymentType: isSplit ? null : (result.paymentType as PaymentMethod),
@@ -472,6 +496,12 @@ export default function PosPage() {
                 <div className="flex justify-between py-1 text-muted">
                   <span>{serviceChargeLabel(serviceSettings)}</span>
                   <span>{formatCurrency(serviceCharge)}</span>
+                </div>
+              ) : null}
+              {deliveryBowl > 0 ? (
+                <div className="flex justify-between py-1 text-muted">
+                  <span>{deliveryBowlLabel()}</span>
+                  <span>{formatCurrency(deliveryBowl)}</span>
                 </div>
               ) : null}
               <div className="mt-2 flex justify-between border-t border-border pt-3 text-base font-semibold text-foreground">
