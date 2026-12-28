@@ -1,7 +1,11 @@
 node_modules
+.next
 build
 dist
 .git
 .trae
 .log
 .figma
+.env.local
+build-out.txt
+build-final.txt

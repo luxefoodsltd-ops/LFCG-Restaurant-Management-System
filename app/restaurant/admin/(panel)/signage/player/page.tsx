@@ -29,6 +29,7 @@ type DeviceRow = {
 type PlaylistRow = { id: string; name: string };
 
 type ItemRow = {
+  id: string;
   playlist_id: string;
   content_id: string | null;
   sort_order: number | null;
