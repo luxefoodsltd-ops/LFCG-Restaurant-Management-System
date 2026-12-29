@@ -115,15 +115,7 @@ export default function ScreenPlayerPage() {
 
   return (
     <div className="fixed inset-0 flex flex-col bg-black text-white">
-      <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-between px-8 py-5 text-xs uppercase tracking-[0.3em] text-white/50">
-        <span>{config?.device.name ?? "Signage"}</span>
-        <span className="flex items-center gap-2">
-          <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
-          Live
-        </span>
-      </div>
-
-      <div className="flex flex-1 items-center justify-center overflow-hidden p-8 sm:p-14">
+      <div className="flex flex-1 items-center justify-center overflow-hidden">
         {status === "loading" ? (
           <Loader2 className="h-10 w-10 animate-spin text-white/60" />
         ) : status === "invalid" || status === "error" ? (
@@ -189,21 +181,6 @@ export default function ScreenPlayerPage() {
           </div>
         )}
       </div>
-
-      {slides.length > 1 ? (
-        <div className="flex items-center justify-center gap-2 pb-7">
-          {slides.map((slide, i) => (
-            <span
-              key={slide.id}
-              className={
-                i === index % slides.length
-                  ? "h-1.5 w-8 rounded-full bg-white transition-all"
-                  : "h-1.5 w-3 rounded-full bg-white/30 transition-all"
-              }
-            />
-          ))}
-        </div>
-      ) : null}
     </div>
   );
 }
