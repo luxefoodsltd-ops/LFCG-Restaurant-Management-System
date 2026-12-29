@@ -235,6 +235,7 @@ export default function PosPage() {
               optionId: option?.id ?? null,
               name,
               category: item.category,
+              deliveryBowl: item.deliveryBowl,
               unitPrice,
               qty: 1,
             },
