@@ -82,6 +82,11 @@ export default function PayrollPage() {
     businessId: activeBusinessId,
     select: "id, account_id, amount",
   });
+  const { rows: depositRows } = useSupabaseTable<DepositRow>("savings_deposits", {
+    restaurantId,
+    businessId: activeBusinessId,
+    select: "id, account_id, amount",
+  });
   const { rows: staffRows } = useSupabaseTable<StaffRow>("staff_directory", {
     restaurantId,
     orderBy: { column: "full_name" },
