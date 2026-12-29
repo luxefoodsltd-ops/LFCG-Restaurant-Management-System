@@ -21,6 +21,7 @@ type FoodItem = {
   price: number;
   available: boolean;
   requiresSide: boolean;
+  deliveryBowl: boolean;
   imageUrl: string;
   /** Sellable variants (e.g. Fish / Chicken) each with its own price. */
   options: CrudOption[];
@@ -33,6 +34,7 @@ type MenuItemRow = {
   price: number | string;
   is_available: boolean;
   requires_side: boolean;
+  delivery_bowl: boolean;
   image_url: string | null;
 };
 
@@ -120,6 +122,15 @@ const columns: Column<FoodItem>[] = [
     ),
   },
   {
+    key: "deliveryBowl",
+    header: "Bowl",
+    render: (row) => (
+      <Badge tone={row.deliveryBowl ? "info" : "neutral"}>
+        {row.deliveryBowl ? "Delivery bowl" : "—"}
+      </Badge>
+    ),
+  },
+  {
     key: "availability",
     header: "Availability",
     render: (row) => (
@@ -175,6 +186,7 @@ export default function FoodItemsPage() {
       price: typeof row.price === "string" ? Number(row.price) : row.price,
       available: row.is_available,
       requiresSide: Boolean(row.requires_side),
+      deliveryBowl: Boolean(row.delivery_bowl),
       imageUrl: row.image_url ?? "",
       options: (optionsByItem.get(row.id) ?? [])
         .slice()
@@ -239,6 +251,13 @@ export default function FoodItemsPage() {
       span: 2,
       placeholder: "Requires a side (customer must choose one)",
     },
+    {
+      key: "deliveryBowl",
+      label: "Delivery bowl",
+      type: "checkbox",
+      span: 2,
+      placeholder: "Add the delivery bowl charge for takeaway orders",
+    },
   ];
 
   function toFields(payload: Record<string, unknown>) {
@@ -251,6 +270,7 @@ export default function FoodItemsPage() {
       image_url: String(payload.imageUrl ?? "").trim() || null,
       is_available: Boolean(payload.available),
       requires_side: Boolean(payload.requiresSide),
+      delivery_bowl: Boolean(payload.deliveryBowl),
     };
   }
 

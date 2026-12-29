@@ -47,6 +47,7 @@ type MenuRow = {
   category_id: string | null;
   price: number | string;
   is_available: boolean;
+  delivery_bowl: boolean;
 };
 
 type MenuOptionRow = {
@@ -69,6 +70,8 @@ type MenuItem = {
   category: string;
   price: number;
   available: boolean;
+  /** When true, this item adds the delivery bowl charge on takeaway orders. */
+  deliveryBowl?: boolean;
   options: MenuOption[];
 };
 
@@ -78,6 +81,7 @@ type CartLine = {
   optionId: string | null;
   name: string;
   category: string;
+  deliveryBowl?: boolean;
   unitPrice: number;
   qty: number;
 };
@@ -167,6 +171,7 @@ export default function PosPage() {
         "Uncategorised",
       price: typeof item.price === "string" ? Number(item.price) : item.price,
       available: item.is_available !== false,
+      deliveryBowl: Boolean(item.delivery_bowl),
       options: (optionsByItem.get(item.id) ?? [])
         .slice()
         .sort((a, b) => a.sort_order - b.sort_order)
@@ -206,7 +211,7 @@ export default function PosPage() {
     lineItems.map((line) => ({
       unitPrice: line.unitPrice,
       quantity: line.qty,
-      category: line.category,
+      deliveryBowl: line.deliveryBowl,
     })),
     bowlSettings,
     channel,
