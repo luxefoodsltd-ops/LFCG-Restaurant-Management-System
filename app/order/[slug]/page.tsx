@@ -628,6 +628,13 @@ export default function PublicOrderPage() {
           </p>
         </div>
 
+        <div className="mb-5 rounded-3xl border border-amber-200 bg-amber-50 px-4 py-3">
+          <p className="text-sm font-bold text-amber-800">
+            Quick Notice: This is not a fast food joint, so please wait a few
+            minutes while your food is being prepared.
+          </p>
+        </div>
+
         <div className="mb-5 space-y-4 rounded-3xl border border-amber-100 bg-white p-4 shadow-sm">
           <div className="relative">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" />
