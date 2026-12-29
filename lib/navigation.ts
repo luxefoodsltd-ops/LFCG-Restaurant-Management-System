@@ -141,6 +141,7 @@ export const NAV_MODULES: NavModule[] = [
     links: [
       { label: "Savings Report", href: `${base}/reports/savings`, permission: "reports.view" },
       { label: "Savings Accounts", href: `${base}/settings/savings`, permission: "settings.manage" },
+      { label: "Deposits", href: `${base}/deposits`, permission: "savings.manage" },
       { label: "Withdrawals", href: `${base}/withdrawals`, permission: "savings.manage" },
       { label: "Payroll", href: `${base}/payroll`, permission: "savings.manage" },
     ],

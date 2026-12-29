@@ -19,6 +19,7 @@ import { formatCurrency, formatDate } from "@/lib/format";
 
 type AccountRow = { id: string; name: string; opening_balance: number | string };
 type EntryRow = { id: string; account_id: string; amount: number | string };
+type DepositRow = { id: string; account_id: string; amount: number | string };
 type StaffRow = {
   id: string;
   full_name: string;
@@ -99,8 +100,8 @@ export default function PayrollPage() {
   const [form, setForm] = useState({ ...emptyForm });
 
   const balances = useMemo(
-    () => summarizeAccounts(accountRows, entryRows, withdrawalRows),
-    [accountRows, entryRows, withdrawalRows],
+    () => summarizeAccounts(accountRows, entryRows, withdrawalRows, depositRows),
+    [accountRows, entryRows, withdrawalRows, depositRows],
   );
   const balanceById = useMemo(
     () => new Map(balances.map((account) => [account.id, account])),

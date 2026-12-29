@@ -19,6 +19,7 @@ import { formatCurrency, formatDate } from "@/lib/format";
 
 type AccountRow = { id: string; name: string; opening_balance: number | string };
 type EntryRow = { id: string; account_id: string; amount: number | string };
+type DepositRow = { id: string; account_id: string; amount: number | string };
 type WithdrawalRow = {
   id: string;
   account_id: string;
@@ -69,6 +70,11 @@ export default function WithdrawalsPage() {
     businessId: activeBusinessId,
     select: "id, account_id, amount",
   });
+  const { rows: depositRows } = useSupabaseTable<DepositRow>("savings_deposits", {
+    restaurantId,
+    businessId: activeBusinessId,
+    select: "id, account_id, amount",
+  });
   const { rows: withdrawalRows, insert, remove } = useSupabaseTable<WithdrawalRow>(
     "savings_withdrawals",
     {
@@ -83,8 +89,8 @@ export default function WithdrawalsPage() {
   const [form, setForm] = useState({ ...emptyForm });
 
   const balances = useMemo(
-    () => summarizeAccounts(accountRows, entryRows, withdrawalRows),
-    [accountRows, entryRows, withdrawalRows],
+    () => summarizeAccounts(accountRows, entryRows, withdrawalRows, depositRows),
+    [accountRows, entryRows, withdrawalRows, depositRows],
   );
   const balanceById = useMemo(
     () => new Map(balances.map((account) => [account.id, account])),

@@ -57,6 +57,12 @@ type SavingsWithdrawalRow = {
   amount: number | string;
 };
 
+type SavingsDepositRow = {
+  id: string;
+  account_id: string;
+  amount: number | string;
+};
+
 type CategoryRow = { id: string; name: string };
 type MenuItemRow = { id: string; category_id: string | null };
 
@@ -168,6 +174,14 @@ export default function SavingsReportPage() {
       select: "id, account_id, amount",
     },
   );
+  const { rows: depositRows } = useSupabaseTable<SavingsDepositRow>(
+    "savings_deposits",
+    {
+      restaurantId,
+      businessId: activeBusinessId,
+      select: "id, account_id, amount",
+    },
+  );
 
   const accountById = useMemo(
     () => new Map(accountRows.map((account) => [account.id, account.name])),
@@ -235,19 +249,23 @@ export default function SavingsReportPage() {
   const remaining = round2(totalSales - totalDeducted);
 
   const accountBalances = useMemo(() => {
-    const summary = summarizeAccounts(accountRows, entries, withdrawalRows);
+    const summary = summarizeAccounts(accountRows, entries, withdrawalRows, depositRows);
     const nameById = new Map(accountRows.map((account) => [account.id, account.name]));
     return summary.map((account) => ({
       ...account,
       name: nameById.get(account.id) ?? "—",
     }));
-  }, [accountRows, entries, withdrawalRows]);
+  }, [accountRows, entries, withdrawalRows, depositRows]);
   const totalBalance = useMemo(
     () => round2(accountBalances.reduce((sum, account) => sum + account.balance, 0)),
     [accountBalances],
   );
   const totalSaved = useMemo(
     () => round2(accountBalances.reduce((sum, account) => sum + account.saved, 0)),
+    [accountBalances],
+  );
+  const totalDeposited = useMemo(
+    () => round2(accountBalances.reduce((sum, account) => sum + account.deposited, 0)),
     [accountBalances],
   );
   const totalWithdrawn = useMemo(
@@ -591,6 +609,9 @@ export default function SavingsReportPage() {
                   </div>
                   <p className="text-xs text-muted">
                     Saved {formatCurrency(account.saved)}
+                    {account.deposited > 0 ? (
+                      <> · Deposited {formatCurrency(account.deposited)}</>
+                    ) : null}
                     {account.withdrawn > 0 ? (
                       <> · Withdrawn {formatCurrency(account.withdrawn)}</>
                     ) : null}
@@ -606,6 +627,12 @@ export default function SavingsReportPage() {
                 <span className="text-muted">Total saved</span>
                 <span className="font-medium tabular-nums text-foreground">
                   {formatCurrency(totalSaved)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-muted">Total deposited</span>
+                <span className="font-medium tabular-nums text-success">
+                  +{formatCurrency(totalDeposited)}
                 </span>
               </div>
               <div className="flex items-center justify-between gap-3">
