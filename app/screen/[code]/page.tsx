@@ -186,9 +186,6 @@ export default function ScreenPlayerPage() {
             ) : (
               <span className="h-1.5 w-40 rounded-full bg-white/30" />
             )}
-            <h2 className="mt-8 max-w-4xl text-center text-3xl font-semibold sm:text-5xl">
-              {current?.name}
-            </h2>
           </div>
         )}
       </div>
