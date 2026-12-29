@@ -50,33 +50,57 @@
 }
 
 /* ---------------------------------------------------------------------------
-   Print: only the receipt / QR sheet is sent to the printer.
+   Print: only the receipt is sent to the printer, sized for an 80mm roll.
+   The receipt is rendered into a portal on <body>, so every other top-level
+   node is removed from the layout to avoid trailing blank pages.
    --------------------------------------------------------------------------- */
 @media print {
+  @page {
+    size: 80mm auto;
+    margin: 0;
+  }
+  html,
   body {
-    background: #fff;
+    background: #fff !important;
+    height: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
   }
   .no-print {
     display: none !important;
   }
-  body * {
-    visibility: hidden !important;
+  /* Hide the entire app — only the receipt portal remains in flow. */
+  body > *:not(.receipt-print-root) {
+    display: none !important;
   }
-  #print-area,
-  #print-area * {
-    visibility: visible !important;
+  .receipt-print-root {
+    position: static !important;
+    inset: auto !important;
+    display: block !important;
+    background: #fff !important;
+    padding: 0 !important;
+    margin: 0 !important;
   }
-  #print-area {
-    position: fixed;
-    left: 0;
-    top: 0;
-    width: 100%;
-    max-height: none;
+  .receipt-card {
+    display: block !important;
+    width: 80mm !important;
+    max-width: 80mm !important;
+    max-height: none !important;
     overflow: visible !important;
-    padding: 0;
-    margin: 0;
-    box-shadow: none !important;
     border: 0 !important;
     border-radius: 0 !important;
+    box-shadow: none !important;
+  }
+  .receipt-scroll {
+    overflow: visible !important;
+    max-height: none !important;
+    padding: 0 !important;
+  }
+  #print-area {
+    width: 80mm !important;
+    max-width: 80mm !important;
+    margin: 0 auto !important;
+    padding: 4mm 3mm !important;
+    overflow: visible !important;
   }
 }

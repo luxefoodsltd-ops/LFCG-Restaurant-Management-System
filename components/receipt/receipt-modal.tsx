@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { ChefHat, Printer, X } from "lucide-react";
 import type { LiveOrder } from "@/components/providers/orders-provider";
 import { usePanelUser } from "@/components/providers/panel-user-provider";
@@ -22,12 +23,17 @@ export function ReceiptModal({
   const { restaurant } = usePanelUser();
   const { activeBusiness } = useActiveBusiness();
   const [variant, setVariant] = useState<"customer" | "kitchen">("customer");
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   useEffect(() => {
     setVariant("customer");
   }, [open, order]);
 
-  if (!open || !order) return null;
+  if (!open || !order || !mounted) return null;
 
   const storeName = activeBusiness?.name ?? restaurant?.name ?? "Luxe Foods Limited";
   const storeAddress = activeBusiness?.address ?? restaurant?.address ?? "";
@@ -50,9 +56,9 @@ export function ReceiptModal({
     }, 50);
   };
 
-  return (
-    <div className="fixed inset-0 z-[70] flex items-end justify-center bg-slate-900/50 p-0 sm:items-center sm:p-4">
-      <div className="flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-2xl border border-border bg-surface shadow-xl sm:max-w-sm sm:rounded-2xl">
+  return createPortal(
+    <div className="receipt-print-root fixed inset-0 z-[70] flex items-end justify-center bg-slate-900/50 p-0 sm:items-center sm:p-4">
+      <div className="receipt-card flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-2xl border border-border bg-surface shadow-xl sm:max-w-sm sm:rounded-2xl">
         <div className="no-print flex items-center justify-between border-b border-border px-5 py-3">
           <div>
             <h2 className="text-sm font-semibold text-foreground">Receipt</h2>
@@ -68,7 +74,7 @@ export function ReceiptModal({
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-5 py-4">
+        <div className="receipt-scroll flex-1 overflow-y-auto px-5 py-4">
           <div id="print-area" className="mx-auto w-full max-w-[320px] font-mono text-[12px] leading-relaxed text-foreground">
             {variant === "kitchen" ? (
               <>
@@ -271,7 +277,12 @@ export function ReceiptModal({
 
             <div className="my-3 border-t border-dashed border-border" />
 
-            <p className="text-center text-[11px] text-muted">
+            <p className="text-center text-[11px] font-bold leading-snug">
+              Quick Notice: This is not a fast food joint, so please wait a few
+              minutes while your food is being prepared.
+            </p>
+
+            <p className="mt-2 text-center text-[11px] text-muted">
               Thank you for dining with us!
             </p>
             <p className="text-center text-[11px] text-muted">{storeName}</p>
@@ -294,6 +305,7 @@ export function ReceiptModal({
           </Button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
