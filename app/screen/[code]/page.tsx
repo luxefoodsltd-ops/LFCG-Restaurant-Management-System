@@ -147,7 +147,7 @@ export default function ScreenPlayerPage() {
             className={
               portrait
                 ? "flex h-full max-h-[90vh] w-auto flex-col items-center justify-center"
-                : "flex w-full max-w-[92vw] flex-col items-center justify-center"
+                : "flex h-full w-full items-center justify-center"
             }
           >
             {current?.mediaType === "video" && current.url ? (
@@ -161,7 +161,7 @@ export default function ScreenPlayerPage() {
                 className={
                   portrait
                     ? "max-h-[80vh] w-auto rounded-2xl object-contain"
-                    : "max-h-[74vh] w-full rounded-2xl object-contain"
+                    : "h-full w-full object-contain"
                 }
               />
             ) : current?.url ? (
@@ -172,7 +172,7 @@ export default function ScreenPlayerPage() {
                 className={
                   portrait
                     ? "max-h-[80vh] w-auto rounded-2xl object-contain"
-                    : "max-h-[74vh] w-full rounded-2xl object-contain"
+                    : "h-full w-full object-contain"
                 }
               />
             ) : (
