@@ -15,11 +15,41 @@ import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { SalesChart } from "@/components/charts/sales-chart";
+import {
+  Cell,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Tooltip,
+} from "recharts";
 import { useOrders, type OrderStatus } from "@/components/providers/orders-provider";
 import { useActiveBusiness } from "@/components/providers/business-provider";
+import { usePanelUser } from "@/components/providers/panel-user-provider";
 import { useRestaurantOrders } from "@/lib/hooks/use-restaurant-orders";
+import { useSupabaseTable } from "@/lib/hooks/use-supabase-table";
 import { formatCurrency, formatNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
+
+type CategoryRow = { id: string; name: string };
+type MenuItemRow = { id: string; category_id: string | null };
+
+type CategorySalesRow = { category: string; qty: number; revenue: number };
+
+const UNCATEGORISED = "Uncategorised";
+
+// A warm, high-contrast palette so slices stay distinguishable in the pie.
+const CATEGORY_COLORS = [
+  "#16a34a",
+  "#0ea5e9",
+  "#f59e0b",
+  "#ef4444",
+  "#8b5cf6",
+  "#14b8a6",
+  "#ec4899",
+  "#f97316",
+  "#6366f1",
+  "#84cc16",
+];
 
 const statusTone: Record<
   OrderStatus,
@@ -37,9 +67,20 @@ function titleCase(value: string) {
   return value.charAt(0).toUpperCase() + value.slice(1);
 }
 
+function toDateKey(value: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
 export default function DashboardPage() {
   const router = useRouter();
-  const { activeBusiness, canSwitch } = useActiveBusiness();
+  const { restaurant } = usePanelUser();
+  const restaurantId = restaurant?.id ?? null;
+  const { activeBusiness, activeBusinessId, canSwitch } = useActiveBusiness();
   const [scope, setScope] = useState<"business" | "all">("business");
   // Scoped users (locked to one business) never see the cross-business roll-up.
   const activeScope = canSwitch ? scope : "business";
@@ -49,6 +90,30 @@ export default function DashboardPage() {
   );
   const orders = activeScope === "all" ? allOrders : businessOrders;
   const loading = activeScope === "all" ? allLoading : businessLoading;
+
+  // Categories + menu items are scoped to the active business, or the whole
+  // account when rolling every business up (so every item still maps).
+  const categoryScope = activeScope === "all" ? null : activeBusinessId;
+  const { rows: categoryRows } = useSupabaseTable<CategoryRow>("categories", {
+    restaurantId,
+    businessId: categoryScope,
+    select: "id, name",
+    orderBy: { column: "sort_order" },
+  });
+  const { rows: menuItemRows } = useSupabaseTable<MenuItemRow>("menu_items", {
+    restaurantId,
+    businessId: categoryScope,
+    select: "id, category_id",
+  });
+
+  const categoryNameById = useMemo(
+    () => new Map(categoryRows.map((category) => [category.id, category.name])),
+    [categoryRows],
+  );
+  const menuItemCategory = useMemo(
+    () => new Map(menuItemRows.map((item) => [item.id, item.category_id])),
+    [menuItemRows],
+  );
 
   const summary = useMemo(() => {
     const today = new Date().toDateString();
@@ -129,6 +194,34 @@ export default function DashboardPage() {
   }, [orders]);
 
   const recentOrders = useMemo(() => orders.slice(0, 5), [orders]);
+
+  // Today's category breakdown: completed orders received today, grouped by the
+  // category each sold menu item belongs to (same attribution rule as reports).
+  const categorySales = useMemo<CategorySalesRow[]>(() => {
+    const todayKey = toDateKey(new Date().toISOString());
+    const buckets = new Map<string, CategorySalesRow>();
+    for (const order of orders) {
+      if (order.status !== "completed") continue;
+      if (toDateKey(order.createdAt) !== todayKey) continue;
+      for (const item of order.items) {
+        const categoryId = item.menuItemId
+          ? menuItemCategory.get(item.menuItemId) ?? null
+          : null;
+        const name = categoryId
+          ? categoryNameById.get(categoryId) ?? UNCATEGORISED
+          : UNCATEGORISED;
+        const bucket = buckets.get(name) ?? { category: name, qty: 0, revenue: 0 };
+        bucket.qty += item.quantity;
+        bucket.revenue += item.lineTotal;
+        buckets.set(name, bucket);
+      }
+    }
+    return Array.from(buckets.values()).sort((a, b) => b.revenue - a.revenue);
+  }, [orders, menuItemCategory, categoryNameById]);
+
+  const categoryTotal = categorySales.reduce((sum, row) => sum + row.revenue, 0);
+  const categoryShare = (revenue: number) =>
+    categoryTotal > 0 ? (revenue / categoryTotal) * 100 : 0;
 
   return (
     <div className="space-y-6">
@@ -244,6 +337,123 @@ export default function DashboardPage() {
                   </span>
                 </div>
               ))
+            )}
+          </CardBody>
+        </Card>
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-3">
+        <Card className="lg:col-span-2">
+          <CardHeader>
+            <CardTitle>Category sales — today</CardTitle>
+            <Badge tone="primary">Live</Badge>
+          </CardHeader>
+          <CardBody className="space-y-4">
+            {categorySales.length === 0 ? (
+              <p className="py-6 text-center text-sm text-muted">
+                No completed sales recorded today.
+              </p>
+            ) : (
+              categorySales.map((row, index) => {
+                const percent = categoryShare(row.revenue);
+                return (
+                  <div key={row.category} className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-3 text-sm">
+                      <span className="flex items-center gap-2 truncate font-medium text-foreground">
+                        <span
+                          className="h-2.5 w-2.5 shrink-0 rounded-full"
+                          style={{
+                            backgroundColor:
+                              CATEGORY_COLORS[index % CATEGORY_COLORS.length],
+                          }}
+                        />
+                        {row.category}
+                      </span>
+                      <span className="tabular-nums text-muted">
+                        {formatCurrency(row.revenue)} · {percent.toFixed(1)}%
+                      </span>
+                    </div>
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-border">
+                      <div
+                        className="h-full rounded-full"
+                        style={{
+                          width: `${percent}%`,
+                          backgroundColor:
+                            CATEGORY_COLORS[index % CATEGORY_COLORS.length],
+                        }}
+                      />
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </CardBody>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Sales share</CardTitle>
+          </CardHeader>
+          <CardBody>
+            {categorySales.length === 0 ? (
+              <p className="py-6 text-center text-sm text-muted">
+                No data to chart yet.
+              </p>
+            ) : (
+              <>
+                <div className="h-56 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie
+                        data={categorySales}
+                        dataKey="revenue"
+                        nameKey="category"
+                        innerRadius={55}
+                        outerRadius={85}
+                        paddingAngle={2}
+                        stroke="none"
+                      >
+                        {categorySales.map((row, index) => (
+                          <Cell
+                            key={row.category}
+                            fill={CATEGORY_COLORS[index % CATEGORY_COLORS.length]}
+                          />
+                        ))}
+                      </Pie>
+                      <Tooltip
+                        formatter={(value) => formatCurrency(Number(value))}
+                        contentStyle={{
+                          borderRadius: 12,
+                          border: "1px solid #e2e8f0",
+                          fontSize: 12,
+                        }}
+                      />
+                    </PieChart>
+                  </ResponsiveContainer>
+                </div>
+                <div className="mt-4 space-y-2">
+                  {categorySales.map((row, index) => (
+                    <div
+                      key={row.category}
+                      className="flex items-center justify-between gap-3 text-xs"
+                    >
+                      <span className="flex items-center gap-2 truncate text-muted">
+                        <span
+                          className="h-2.5 w-2.5 shrink-0 rounded-full"
+                          style={{
+                            backgroundColor:
+                              CATEGORY_COLORS[index % CATEGORY_COLORS.length],
+                          }}
+                        />
+                        {row.category}
+                      </span>
+                      <span className="tabular-nums font-medium text-foreground">
+                        {categoryShare(row.revenue).toFixed(1)}%
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </>
             )}
           </CardBody>
         </Card>
