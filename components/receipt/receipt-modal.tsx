@@ -129,8 +129,13 @@ export function ReceiptModal({
                     <p className="text-muted">No items</p>
                   ) : (
                     order.items.map((item) => (
-                      <div key={item.id}>
-                        {item.quantity} × {item.name}
+                      <div key={item.id} className="flex justify-between gap-2">
+                        <span className="min-w-0">
+                          {item.quantity} × {item.name}
+                        </span>
+                        <span className="shrink-0">
+                          {formatCurrency(item.lineTotal)}
+                        </span>
                       </div>
                     ))
                   )}
