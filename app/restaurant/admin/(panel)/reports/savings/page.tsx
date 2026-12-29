@@ -98,9 +98,9 @@ function isPaidOrder(order: LiveOrder) {
   return order.paymentStatus === "paid";
 }
 
-/** The calendar day an order belongs to (completion date, else placement date). */
+/** The calendar day an order belongs to (the day the order was received). */
 function orderDateKey(order: LiveOrder) {
-  return toDateKey(order.completedAt ?? order.createdAt);
+  return toDateKey(order.createdAt);
 }
 
 /** Sales per menu category for a set of orders, from the sold menu item on each line. */

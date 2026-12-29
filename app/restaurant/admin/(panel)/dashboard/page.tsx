@@ -57,14 +57,13 @@ export default function DashboardPage() {
     const todays = orders.filter(
       (order) => new Date(order.createdAt).toDateString() === today,
     );
-    // Sales are recognised only once an order is completed, so revenue counts only
-    // orders completed today (by completion date). Zero when none completed today.
+    // Sales are recognised once an order is completed, but attributed to the day
+    // the order was received: an order taken today and completed tomorrow still
+    // counts toward today. Zero when nothing received today is completed.
     const completedToday = orders.filter(
       (order) =>
         order.status === "completed" &&
-        !!order.completedAt &&
-        !Number.isNaN(new Date(order.completedAt).getTime()) &&
-        new Date(order.completedAt).toDateString() === today,
+        new Date(order.createdAt).toDateString() === today,
     );
     const revenue = completedToday.reduce((sum, order) => sum + order.total, 0);
     const customers = new Set(
@@ -99,9 +98,9 @@ export default function DashboardPage() {
       label: day.label,
       sales: orders
         .filter((order) => {
-          // Bucket sales by completion date for completed orders only.
-          if (order.status !== "completed" || !order.completedAt) return false;
-          const time = new Date(order.completedAt).getTime();
+          // Bucket sales by the day the order was received, completed orders only.
+          if (order.status !== "completed") return false;
+          const time = new Date(order.createdAt).getTime();
           return time >= day.start && time < day.end;
         })
         .reduce((sum, order) => sum + order.total, 0),

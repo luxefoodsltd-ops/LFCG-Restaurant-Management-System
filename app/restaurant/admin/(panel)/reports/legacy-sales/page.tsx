@@ -48,10 +48,11 @@ export default function LegacySalesPage() {
       { date: string; orders: number; total: number; channels: Set<string> }
     >();
     for (const order of orders) {
-      // Sales are recognised only once an order is completed, bucketed by completion date.
-      if (order.status !== "completed" || !order.completedAt) continue;
+      // Sales are recognised once an order is completed, bucketed by the day the
+      // order was received (not the completion day).
+      if (order.status !== "completed") continue;
       if (channel !== "all" && order.channel !== channel) continue;
-      const key = toDateKey(order.completedAt);
+      const key = toDateKey(order.createdAt);
       if (!key) continue;
       if (from && key < from) continue;
       if (to && key > to) continue;

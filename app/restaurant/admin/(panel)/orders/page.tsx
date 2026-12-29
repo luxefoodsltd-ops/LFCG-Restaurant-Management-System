@@ -143,15 +143,14 @@ export default function OrdersPage() {
     const todays = orders.filter(
       (order) => new Date(order.createdAt).toDateString() === today,
     );
-    // Sales are recognised only once an order is completed — revenue counts only
-    // orders completed today (by completion date); otherwise it is 0.
+    // Sales are recognised once an order is completed, attributed to the day the
+    // order was received — an order taken today but completed tomorrow still
+    // counts toward today.
     const revenue = orders
       .filter(
         (order) =>
           order.status === "completed" &&
-          !!order.completedAt &&
-          !Number.isNaN(new Date(order.completedAt).getTime()) &&
-          new Date(order.completedAt).toDateString() === today,
+          new Date(order.createdAt).toDateString() === today,
       )
       .reduce((sum, order) => sum + order.total, 0);
     return {

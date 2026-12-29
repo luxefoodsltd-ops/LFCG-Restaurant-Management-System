@@ -106,9 +106,10 @@ export default function CategorySalesReportPage() {
   const rows = useMemo<CategorySalesRow[]>(() => {
     const buckets = new Map<string, CategorySalesRow>();
     for (const order of orders) {
-      // Sales are recognised only once an order is completed, by completion date.
-      if (order.status !== "completed" || !order.completedAt) continue;
-      const key = toDateKey(order.completedAt);
+      // Sales are recognised once an order is completed, bucketed by the day the
+      // order was received (not the completion day).
+      if (order.status !== "completed") continue;
+      const key = toDateKey(order.createdAt);
       if (!key || key < from || key > to) continue;
       for (const item of order.items) {
         const categoryId = item.menuItemId

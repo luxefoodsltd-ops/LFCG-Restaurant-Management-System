@@ -76,9 +76,10 @@ export default function SalesReportPage() {
   const rows = useMemo<SalesRow[]>(() => {
     const buckets = new Map<string, SalesRow>();
     for (const order of orders) {
-      // Sales are recognised only when an order is completed (by completion date).
-      if (order.status !== "completed" || !order.completedAt) continue;
-      const key = toDateKey(order.completedAt);
+      // Sales are recognised when an order is completed, attributed to the day it
+      // was received (an order taken today and completed tomorrow counts today).
+      if (order.status !== "completed") continue;
+      const key = toDateKey(order.createdAt);
       if (!key || key < from || key > to) continue;
       const bucket =
         buckets.get(key) ??

@@ -45,10 +45,10 @@ export default function DailyReportPage() {
     () =>
       orders.filter(
         (order) =>
-          // Sales are recognised only once an order is completed, bucketed by its completion date.
+          // Sales are recognised once an order is completed, bucketed by the day
+          // the order was received (not the completion day).
           order.status === "completed" &&
-          !!order.completedAt &&
-          toDateKey(order.completedAt) === reportDate,
+          toDateKey(order.createdAt) === reportDate,
       ),
     [orders, reportDate],
   );
