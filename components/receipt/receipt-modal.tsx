@@ -121,6 +121,12 @@ export function ReceiptModal({
                     <span>{order.customerName}</span>
                   </div>
                 ) : null}
+                {order.preparationNote ? (
+                  <div className="flex justify-between gap-2">
+                    <span>Preparation</span>
+                    <span className="text-right">{order.preparationNote}</span>
+                  </div>
+                ) : null}
 
                 <div className="my-3 border-t border-dashed border-border" />
 
@@ -196,6 +202,12 @@ export function ReceiptModal({
               <div className="flex justify-between">
                 <span>Customer</span>
                 <span>{order.customerName}</span>
+              </div>
+            ) : null}
+            {order.preparationNote ? (
+              <div className="flex justify-between gap-2">
+                <span>Preparation</span>
+                <span className="text-right">{order.preparationNote}</span>
               </div>
             ) : null}
             {order.source === "qr" ? (

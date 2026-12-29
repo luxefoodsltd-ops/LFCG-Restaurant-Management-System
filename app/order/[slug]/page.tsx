@@ -21,6 +21,12 @@ import {
   serviceChargeLabel,
   type ServiceChargeSettings,
 } from "@/lib/service-charge";
+import {
+  PREPARATION_DEFAULTS,
+  formatPreparation,
+  normalisePreparation,
+  type PreparationSettings,
+} from "@/lib/preparation";
 import { AlertDialog } from "@/components/ui/alert-dialog";
 import { Modal } from "@/components/ui/modal";
 import { formatCurrency } from "@/lib/format";
@@ -132,6 +138,10 @@ export default function PublicOrderPage() {
   const [allowSideChoice, setAllowSideChoice] = useState(false);
   const [serviceSettings, setServiceSettings] =
     useState<ServiceChargeSettings | null>(null);
+  const [preparationSettings, setPreparationSettings] =
+    useState<PreparationSettings | null>(null);
+  const [preparation, setPreparation] = useState<string[]>([]);
+  const [prepOpen, setPrepOpen] = useState(false);
   const [sides, setSides] = useState<Record<string, string>>({});
   const [sideAlert, setSideAlert] = useState<string | null>(null);
   const [confirmation, setConfirmation] = useState<{
@@ -289,6 +299,36 @@ export default function PublicOrderPage() {
       (chargeRow as { value?: ServiceChargeSettings } | null)?.value ?? null,
     );
 
+    // "Method of preparation" options — business-specific row, then account level.
+    let prepQuery = supabase
+      .from("app_settings")
+      .select("value")
+      .eq("restaurant_id", rid)
+      .eq("key", "preparation");
+    prepQuery = businessId
+      ? prepQuery.eq("business_id", businessId)
+      : prepQuery.is("business_id", null);
+    let prepRow = (await prepQuery.maybeSingle()).data;
+    if (!prepRow && businessId) {
+      const { data: accountPrep } = await supabase
+        .from("app_settings")
+        .select("value")
+        .eq("restaurant_id", rid)
+        .eq("key", "preparation")
+        .is("business_id", null)
+        .maybeSingle();
+      prepRow = accountPrep;
+    }
+    const prepValue = (prepRow as { value?: PreparationSettings } | null)?.value;
+    setPreparationSettings(
+      prepValue
+        ? {
+            enabled: prepValue.enabled ?? true,
+            options: normalisePreparation(prepValue.options),
+          }
+        : null,
+    );
+
     setLoading(false);
   }, [supabase, slug]);
 
@@ -368,6 +408,19 @@ export default function PublicOrderPage() {
     () => menuWithCategory.filter((item) => item.category.toLowerCase().includes("side")),
     [menuWithCategory],
   );
+
+  const preparationOptions =
+    preparationSettings?.options ?? PREPARATION_DEFAULTS.options;
+  const preparationEnabled =
+    preparationSettings?.enabled ?? PREPARATION_DEFAULTS.enabled;
+
+  function togglePreparation(option: string) {
+    setPreparation((prev) =>
+      prev.includes(option)
+        ? prev.filter((value) => value !== option)
+        : [...prev, option],
+    );
+  }
 
   function needsSide(item: MenuItemView) {
     return allowSideChoice && item.requires_side && sideOptions.length > 0;
@@ -484,6 +537,7 @@ export default function PublicOrderPage() {
         option_id: line.optionId,
         note: sideNote(line),
       })),
+      p_preparation: formatPreparation(preparation),
     });
 
     setSubmitting(false);
@@ -501,6 +555,8 @@ export default function PublicOrderPage() {
     });
     setCart({});
     setSides({});
+    setPreparation([]);
+    setPrepOpen(false);
     setBasketOpen(false);
   }
 
@@ -962,6 +1018,45 @@ export default function PublicOrderPage() {
           </div>
 
           <div className="space-y-3 border-t border-amber-100 bg-white px-5 py-4">
+            {preparationEnabled && preparationOptions.length > 0 ? (
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setPrepOpen((open) => !open)}
+                  className="flex w-full items-center justify-between gap-2 rounded-2xl border border-stone-200 bg-white px-4 py-3 text-left text-sm font-medium text-stone-700 transition-colors hover:border-amber-300"
+                >
+                  <span>Method of preparation</span>
+                  <span className="text-xs font-semibold text-amber-700">
+                    {preparation.length > 0
+                      ? `${preparation.length} selected`
+                      : "Select (optional)"}
+                  </span>
+                </button>
+                {preparation.length > 0 ? (
+                  <p className="mt-2 text-xs text-stone-500">
+                    {preparation.join(", ")}
+                  </p>
+                ) : null}
+                {prepOpen ? (
+                  <div className="absolute bottom-full left-0 z-10 mb-2 max-h-56 w-full overflow-y-auto rounded-2xl border border-amber-100 bg-white p-2 shadow-lg">
+                    {preparationOptions.map((option) => (
+                      <label
+                        key={option}
+                        className="flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2 text-sm text-stone-700 transition-colors hover:bg-amber-50"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={preparation.includes(option)}
+                          onChange={() => togglePreparation(option)}
+                          className="h-4 w-4 rounded border-stone-300 accent-amber-500"
+                        />
+                        <span>{option}</span>
+                      </label>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
             <div className="space-y-1 text-sm">
               <div className="flex justify-between text-stone-500">
                 <span>Subtotal</span>

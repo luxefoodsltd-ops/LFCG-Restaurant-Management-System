@@ -68,6 +68,8 @@ export type LiveOrder = {
   deliveryBowl: number;
   total: number;
   tableLabel: string | null;
+  /** Chosen method of preparation, e.g. "No salt, No onions". */
+  preparationNote: string | null;
   createdAt: string;
   completedAt: string | null;
   source: string;
@@ -94,6 +96,8 @@ export type CreateOrderInput = {
   serviceCharge?: number;
   /** Absolute takeaway delivery bowl charge to add (already resolved). */
   deliveryBowl?: number;
+  /** Chosen method of preparation, e.g. "No salt, No onions". */
+  preparationNote?: string | null;
   source?: string;
   createdByName?: string | null;
   paymentType?: PaymentMethod | null;
@@ -173,6 +177,7 @@ export type OrderRow = {
   delivery_bowl_charge: number | string | null;
   total: number | string | null;
   table_label: string | null;
+  preparation_note: string | null;
   created_at: string;
   completed_at: string | null;
   created_by_name: string | null;
@@ -216,6 +221,7 @@ export function mapOrder(row: OrderRow): LiveOrder {
     deliveryBowl: toNumber(row.delivery_bowl_charge),
     total: toNumber(row.total),
     tableLabel: row.table_label,
+    preparationNote: row.preparation_note ?? null,
     createdAt: row.created_at,
     completedAt: row.completed_at ?? null,
     source: row.source ?? "pos",
@@ -237,7 +243,7 @@ export function mapOrder(row: OrderRow): LiveOrder {
 }
 
 export const ORDER_SELECT =
-  "id, code, channel, status, subtotal, discount, tax, service_charge, delivery_bowl_charge, total, table_label, created_at, completed_at, created_by_name, business_id, source, is_split, payment_status, payment_type, amount_paid, change_due, customers(full_name), order_items(id, menu_item_id, name, quantity, unit_price, line_total, note)";
+  "id, code, channel, status, subtotal, discount, tax, service_charge, delivery_bowl_charge, total, table_label, preparation_note, created_at, completed_at, created_by_name, business_id, source, is_split, payment_status, payment_type, amount_paid, change_due, customers(full_name), order_items(id, menu_item_id, name, quantity, unit_price, line_total, note)";
 
 export function OrdersProvider({ children }: { children: ReactNode }) {
   const { restaurant } = usePanelUser();
@@ -415,6 +421,7 @@ export function OrdersProvider({ children }: { children: ReactNode }) {
           delivery_bowl_charge: deliveryBowl,
           total,
           table_label: input.tableLabel ?? null,
+          preparation_note: input.preparationNote ?? null,
           source: input.source ?? "pos",
           created_by_name: input.createdByName ?? null,
           payment_status: input.paymentStatus ?? "unpaid",
@@ -468,6 +475,7 @@ export function OrdersProvider({ children }: { children: ReactNode }) {
         deliveryBowl,
         total,
         tableLabel: input.tableLabel ?? null,
+        preparationNote: input.preparationNote ?? null,
         createdAt: new Date().toISOString(),
         completedAt: null,
         source: input.source ?? "pos",

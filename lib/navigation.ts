@@ -173,6 +173,7 @@ export const NAV_MODULES: NavModule[] = [
       { label: "Business Hours", href: `${base}/settings/hours`, permission: "settings.manage" },
       { label: "Orders", href: `${base}/settings/orders`, permission: "settings.manage" },
       { label: "Serving", href: `${base}/settings/serving`, permission: "settings.manage" },
+      { label: "Preparation", href: `${base}/settings/preparation`, permission: "settings.manage" },
       { label: "Payment Methods", href: `${base}/settings/payment-methods`, permission: "settings.manage" },
       { label: "Inventory", href: `${base}/settings/inventory`, permission: "settings.manage" },
       { label: "Receipt", href: `${base}/settings/receipt`, permission: "settings.manage" },

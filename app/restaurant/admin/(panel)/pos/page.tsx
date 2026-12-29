@@ -34,6 +34,12 @@ import {
   DELIVERY_BOWL_DEFAULTS,
   type DeliveryBowlSettings,
 } from "@/lib/delivery-bowl";
+import {
+  PREPARATION_DEFAULTS,
+  formatPreparation,
+  normalisePreparation,
+  type PreparationSettings,
+} from "@/lib/preparation";
 
 type CategoryRow = {
   id: string;
@@ -128,6 +134,12 @@ export default function PosPage() {
     DELIVERY_BOWL_DEFAULTS,
   );
 
+  const { value: preparationSettings } = useAppSetting<PreparationSettings>(
+    "preparation",
+    restaurantId,
+    PREPARATION_DEFAULTS,
+  );
+
   const { rows: categoryRows } = useSupabaseTable<CategoryRow>("categories", {
     restaurantId,
     businessId: activeBusinessId,
@@ -147,6 +159,8 @@ export default function PosPage() {
   const [cart, setCart] = useState<Record<string, CartLine>>({});
   const [channel, setChannel] = useState("dine-in");
   const [tableLabel, setTableLabel] = useState("");
+  const [preparation, setPreparation] = useState<string[]>([]);
+  const [prepOpen, setPrepOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   const [outOfStock, setOutOfStock] = useState<MenuItem | null>(null);
@@ -201,6 +215,17 @@ export default function PosPage() {
   }, [menu, activeCategory, query]);
 
   const lineItems = useMemo(() => Object.values(cart), [cart]);
+
+  const preparationOptions = normalisePreparation(preparationSettings?.options);
+  const preparationEnabled = preparationSettings?.enabled ?? true;
+
+  function togglePreparation(option: string) {
+    setPreparation((prev) =>
+      prev.includes(option)
+        ? prev.filter((value) => value !== option)
+        : [...prev, option],
+    );
+  }
 
   const subtotal = lineItems.reduce(
     (sum, line) => sum + line.qty * line.unitPrice,
@@ -289,6 +314,7 @@ export default function PosPage() {
       tableLabel: tableLabel.trim() || null,
       serviceCharge,
       deliveryBowl,
+      preparationNote: formatPreparation(preparation),
       source: "pos",
       createdByName: user?.fullName ?? null,
       paymentType: isSplit ? null : (result.paymentType as PaymentMethod),
@@ -317,6 +343,8 @@ export default function PosPage() {
     setPaymentOpen(false);
     setCart({});
     setTableLabel("");
+    setPreparation([]);
+    setPrepOpen(false);
 
     toast(`Order ${order.code} sent to kitchen · ${formatCurrency(order.total)}`);
     setReceiptOrder(order);
@@ -445,6 +473,45 @@ export default function PosPage() {
                 />
               </div>
             </div>
+
+            {preparationEnabled && preparationOptions.length > 0 ? (
+              <div className="relative">
+                <Label htmlFor="pos-preparation">Method of preparation</Label>
+                <button
+                  id="pos-preparation"
+                  type="button"
+                  onClick={() => setPrepOpen((open) => !open)}
+                  className="flex w-full items-center justify-between gap-2 rounded-xl border border-border bg-surface px-3 py-2 text-left text-sm text-foreground transition-colors hover:border-primary"
+                >
+                  <span className="truncate">
+                    {preparation.length > 0
+                      ? preparation.join(", ")
+                      : "Select (optional)"}
+                  </span>
+                  <span className="shrink-0 text-xs text-muted">
+                    {prepOpen ? "Close" : "Choose"}
+                  </span>
+                </button>
+                {prepOpen ? (
+                  <div className="absolute left-0 top-full z-20 mt-1 max-h-56 w-full overflow-y-auto rounded-xl border border-border bg-surface p-2 shadow-lg">
+                    {preparationOptions.map((option) => (
+                      <label
+                        key={option}
+                        className="flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-sm text-foreground transition-colors hover:bg-primary-light"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={preparation.includes(option)}
+                          onChange={() => togglePreparation(option)}
+                          className="h-4 w-4 rounded border-border accent-primary"
+                        />
+                        <span>{option}</span>
+                      </label>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
 
             {lineItems.length === 0 ? (
               <p className="py-8 text-center text-sm text-muted">
