@@ -13,7 +13,24 @@ type StaffInput = {
   fullName: string;
   email: string;
   role: string;
+  /** Where a live payroll payout is sent (all optional). */
+  payoutMethod?: string | null;
+  payoutAccountNumber?: string | null;
+  payoutAccountName?: string | null;
+  payoutProvider?: string | null;
+  payoutCurrency?: string | null;
 };
+
+/** Normalises the payout destination fields for storage. */
+function payoutFields(input: StaffInput) {
+  return {
+    payout_method: input.payoutMethod?.trim() || null,
+    payout_account_number: input.payoutAccountNumber?.trim() || null,
+    payout_account_name: input.payoutAccountName?.trim() || null,
+    payout_provider: input.payoutProvider?.trim() || null,
+    payout_currency: input.payoutCurrency?.trim() || "SLE",
+  };
+}
 
 /**
  * Every non-admin member must be tied to exactly one business. Owner/Admin
@@ -106,6 +123,11 @@ async function upsertDirectory(
     role: string;
     status: string;
     user_id?: string | null;
+    payout_method?: string | null;
+    payout_account_number?: string | null;
+    payout_account_name?: string | null;
+    payout_provider?: string | null;
+    payout_currency?: string | null;
   },
 ) {
   let lookup = admin
@@ -186,6 +208,7 @@ export async function inviteStaffUser(input: StaffInput): Promise<UserActionResu
       role: input.role,
       status: "invited",
       user_id: userId,
+      ...payoutFields(input),
     });
 
     if (invite.error) {
@@ -254,6 +277,7 @@ export async function addStaffUser(
       role: input.role,
       status: "active",
       user_id: userId,
+      ...payoutFields(input),
     });
 
     return { error: null };

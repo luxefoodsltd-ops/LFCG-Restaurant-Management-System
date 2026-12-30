@@ -1,9 +1,21 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { Download, HandCoins, Plus, Trash2, UserRound, Wallet } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import {
+  CheckCircle2,
+  Download,
+  HandCoins,
+  Info,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Trash2,
+  UserRound,
+  Wallet,
+} from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/input";
 import { StatCard } from "@/components/ui/stat-card";
@@ -16,6 +28,21 @@ import { useSupabaseTable } from "@/lib/hooks/use-supabase-table";
 import { summarizeAccounts, round2 } from "@/lib/savings";
 import { downloadCsv } from "@/lib/csv";
 import { formatCurrency, formatDate } from "@/lib/format";
+import {
+  hasPayoutDestination,
+  isPayoutVoid,
+  payoutMethodLabel,
+  payoutProviderLabel,
+  payoutStatusLabel,
+  payoutStatusTone,
+} from "@/lib/payouts";
+import {
+  getMonimeStatus,
+  payEmployee,
+  refreshPayoutStatus,
+  retryPayout,
+  type MonimeStatus,
+} from "./actions";
 
 type AccountRow = { id: string; name: string; opening_balance: number | string };
 type EntryRow = { id: string; account_id: string; amount: number | string };
@@ -25,6 +52,9 @@ type StaffRow = {
   full_name: string;
   role: string | null;
   status: string | null;
+  payout_method: string | null;
+  payout_account_number: string | null;
+  payout_provider: string | null;
 };
 type WithdrawalRow = {
   id: string;
@@ -37,6 +67,10 @@ type WithdrawalRow = {
   entry_date: string;
   notes: string | null;
   created_at: string;
+  provider: string | null;
+  payout_status: string | null;
+  payout_reference: string | null;
+  payout_error: string | null;
 };
 
 type PayrollView = {
@@ -46,6 +80,10 @@ type PayrollView = {
   employee: string;
   period: string;
   amount: number;
+  provider: "cash" | "monime";
+  status: string;
+  reference: string | null;
+  error: string | null;
 };
 
 function todayKey() {
@@ -64,6 +102,7 @@ const emptyForm = {
   period: monthLabel(),
   entryDate: todayKey(),
   notes: "",
+  mode: "cash" as "cash" | "monime",
 };
 
 export default function PayrollPage() {
@@ -91,7 +130,7 @@ export default function PayrollPage() {
     restaurantId,
     orderBy: { column: "full_name" },
   });
-  const { rows: withdrawalRows, insert, remove } = useSupabaseTable<WithdrawalRow>(
+  const { rows: withdrawalRows, remove, refresh } = useSupabaseTable<WithdrawalRow>(
     "savings_withdrawals",
     {
       restaurantId,
@@ -102,7 +141,19 @@ export default function PayrollPage() {
 
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
   const [form, setForm] = useState({ ...emptyForm });
+  const [monime, setMonime] = useState<MonimeStatus | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void getMonimeStatus().then((status) => {
+      if (active) setMonime(status);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const balances = useMemo(
     () => summarizeAccounts(accountRows, entryRows, withdrawalRows, depositRows),
@@ -137,6 +188,10 @@ export default function PayrollPage() {
             "—",
           period: row.reason || "—",
           amount: Number(row.amount) || 0,
+          provider: row.provider === "monime" ? "monime" : "cash",
+          status: row.payout_status ?? "none",
+          reference: row.payout_reference,
+          error: row.payout_error,
         })),
     [withdrawalRows, accountNameById, staffNameById],
   );
@@ -147,6 +202,14 @@ export default function PayrollPage() {
     .filter((row) => row.date.startsWith(monthPrefix))
     .reduce((sum, row) => sum + row.amount, 0);
   const employeesPaid = new Set(payroll.map((row) => row.employee)).size;
+
+  const selectedStaff = form.staffId
+    ? staffRows.find((staff) => staff.id === form.staffId) ?? null
+    : null;
+  const selectedHasDestination = hasPayoutDestination(selectedStaff);
+  const liveReady = monime?.configured === true;
+  const canSubmit =
+    form.mode === "cash" || (liveReady && selectedHasDestination);
 
   function resetForm() {
     setForm({ ...emptyForm });
@@ -180,28 +243,70 @@ export default function PayrollPage() {
       );
       return;
     }
+    if (form.mode === "monime") {
+      if (!liveReady) {
+        toast("Live payouts are not configured yet.", "danger");
+        return;
+      }
+      if (!selectedHasDestination) {
+        toast(`Add a payout destination for ${staff.full_name} first.`, "danger");
+        return;
+      }
+    }
+
     setSaving(true);
-    const { error } = await insert({
-      restaurant_id: restaurantId,
-      business_id: activeBusinessId ?? null,
-      account_id: account.id,
+    const result = await payEmployee({
+      restaurantId,
+      businessId: activeBusinessId ?? null,
+      accountId: account.id,
+      staffId: staff.id,
       amount: round2(amount),
-      withdraw_type: "payroll",
-      reason: form.period.trim() || monthLabel(),
-      payee_name: staff.full_name,
-      staff_id: staff.id,
-      entry_date: form.entryDate || todayKey(),
-      notes: form.notes.trim() || null,
-      created_by_name: user?.fullName ?? null,
+      period: form.period,
+      entryDate: form.entryDate || todayKey(),
+      notes: form.notes,
+      mode: form.mode,
+      createdByName: user?.fullName ?? null,
     });
     setSaving(false);
-    if (error) {
-      toast(error, "danger");
+    await refresh();
+
+    if (result.error) {
+      toast(result.error, "danger");
       return;
     }
-    toast(`Payroll recorded for ${staff.full_name}.`);
+    toast(
+      form.mode === "monime"
+        ? `Live payout sent to ${staff.full_name}.`
+        : `Payroll recorded for ${staff.full_name}.`,
+    );
     setOpen(false);
     resetForm();
+  }
+
+  async function handleRefresh(row: PayrollView) {
+    if (!restaurantId) return;
+    setBusyId(row.id);
+    const result = await refreshPayoutStatus({ restaurantId, withdrawalId: row.id });
+    setBusyId(null);
+    await refresh();
+    if (result.error) {
+      toast(result.error, "danger");
+      return;
+    }
+    toast(`Status updated: ${payoutStatusLabel(result.status)}.`);
+  }
+
+  async function handleRetry(row: PayrollView) {
+    if (!restaurantId) return;
+    setBusyId(row.id);
+    const result = await retryPayout({ restaurantId, withdrawalId: row.id });
+    setBusyId(null);
+    await refresh();
+    if (result.error) {
+      toast(result.error, "danger");
+      return;
+    }
+    toast("Payout re-sent.", "success");
   }
 
   function handleExport() {
@@ -212,9 +317,11 @@ export default function PayrollPage() {
         employee: row.employee,
         account: row.account,
         period: row.period,
+        method: row.provider === "monime" ? "Live payout" : "Cash",
+        status: payoutStatusLabel(row.status),
         amount: row.amount,
       })),
-      ["date", "employee", "account", "period", "amount"],
+      ["date", "employee", "account", "period", "method", "status", "amount"],
     );
   }
 
@@ -234,6 +341,32 @@ export default function PayrollPage() {
     { key: "period", header: "Pay period", render: (row) => row.period },
     { key: "account", header: "Paid from", render: (row) => row.account },
     {
+      key: "method",
+      header: "Method",
+      render: (row) =>
+        row.provider === "monime" ? (
+          <Badge tone="info">Live payout</Badge>
+        ) : (
+          <Badge tone="neutral">Cash</Badge>
+        ),
+    },
+    {
+      key: "status",
+      header: "Status",
+      render: (row) => (
+        <div className="space-y-0.5">
+          <Badge tone={payoutStatusTone(row.status)}>
+            {payoutStatusLabel(row.status)}
+          </Badge>
+          {row.error ? (
+            <p className="max-w-[180px] truncate text-[11px] text-danger" title={row.error}>
+              {row.error}
+            </p>
+          ) : null}
+        </div>
+      ),
+    },
+    {
       key: "amount",
       header: "Amount",
       className: "text-right",
@@ -247,21 +380,56 @@ export default function PayrollPage() {
       key: "actions",
       header: "",
       className: "text-right",
-      render: (row) => (
-        <Button
-          variant="ghost"
-          size="sm"
-          className="text-danger hover:bg-red-50"
-          onClick={() => {
-            void remove(row.id).then(({ error }) => {
-              if (error) toast(error, "danger");
-            });
-          }}
-        >
-          <Trash2 className="h-3.5 w-3.5" />
-          Delete
-        </Button>
-      ),
+      render: (row) => {
+        const canRefresh =
+          row.provider === "monime" &&
+          Boolean(row.reference) &&
+          !isPayoutVoid(row.status) &&
+          row.status !== "completed";
+        const canRetry =
+          row.provider === "monime" && isPayoutVoid(row.status) && liveReady;
+        return (
+          <div className="flex justify-end gap-2">
+            {canRefresh ? (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={busyId === row.id}
+                onClick={() => handleRefresh(row)}
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                Refresh
+              </Button>
+            ) : null}
+            {canRetry ? (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={busyId === row.id}
+                onClick={() => handleRetry(row)}
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Retry
+              </Button>
+            ) : null}
+            {row.provider === "cash" || isPayoutVoid(row.status) ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="text-danger hover:bg-red-50"
+                onClick={() => {
+                  void remove(row.id).then(({ error }) => {
+                    if (error) toast(error, "danger");
+                  });
+                }}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Delete
+              </Button>
+            ) : null}
+          </div>
+        );
+      },
     },
   ];
 
@@ -274,7 +442,7 @@ export default function PayrollPage() {
     <div className="space-y-6">
       <PageHeader
         title="Payroll"
-        description="Pay employees straight from a savings account. Every payment is recorded as a saving-account withdrawal."
+        description="Pay employees from a savings account — either record it as cash, or send a live payout to their bank / mobile-money account via Monime."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="outline" onClick={handleExport}>
@@ -294,6 +462,8 @@ export default function PayrollPage() {
           </div>
         }
       />
+
+      <MonimeBanner status={monime} />
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
@@ -364,8 +534,12 @@ export default function PayrollPage() {
             <Button variant="outline" onClick={() => setOpen(false)}>
               Cancel
             </Button>
-            <Button onClick={submit} disabled={saving}>
-              {saving ? "Saving…" : "Pay employee"}
+            <Button onClick={submit} disabled={saving || !canSubmit}>
+              {saving
+                ? "Saving…"
+                : form.mode === "monime"
+                  ? "Send live payout"
+                  : "Pay employee"}
             </Button>
           </>
         }
@@ -413,6 +587,57 @@ export default function PayrollPage() {
               </Select>
             </Field>
           </div>
+          <div className="sm:col-span-2">
+            <Field label="Payment method">
+              <Select
+                value={form.mode}
+                onChange={(event) =>
+                  setForm((prev) => ({
+                    ...prev,
+                    mode: event.target.value as "cash" | "monime",
+                  }))
+                }
+              >
+                <option value="cash">Cash — record only</option>
+                <option value="monime" disabled={!liveReady}>
+                  Live payout to employee account (Monime)
+                </option>
+              </Select>
+            </Field>
+          </div>
+          {form.mode === "monime" ? (
+            <div className="sm:col-span-2">
+              <div className="rounded-xl border border-border bg-background p-3 text-sm">
+                {selectedStaff ? (
+                  selectedHasDestination ? (
+                    <p className="text-muted">
+                      Sending to{" "}
+                      <span className="font-medium text-foreground">
+                        {selectedStaff.full_name}
+                      </span>{" "}
+                      · {payoutMethodLabel(selectedStaff.payout_method)} ·{" "}
+                      <span className="tabular-nums">
+                        {selectedStaff.payout_account_number}
+                      </span>
+                      {selectedStaff.payout_provider
+                        ? ` · ${payoutProviderLabel(
+                            selectedStaff.payout_method,
+                            selectedStaff.payout_provider,
+                          )}`
+                        : ""}
+                    </p>
+                  ) : (
+                    <p className="text-danger">
+                      {selectedStaff.full_name} has no payout destination yet. Add
+                      their bank / mobile-money details in Settings → Users.
+                    </p>
+                  )
+                ) : (
+                  <p className="text-muted">Select an employee to see their destination.</p>
+                )}
+              </div>
+            </div>
+          ) : null}
           <Field label="Amount">
             <Input
               type="number"
@@ -458,5 +683,53 @@ export default function PayrollPage() {
         </div>
       </Modal>
     </div>
+  );
+}
+
+function MonimeBanner({ status }: { status: MonimeStatus | null }) {
+  if (!status) return null;
+  if (status.configured) {
+    return (
+      <Card>
+        <CardBody>
+          <div className="flex items-start gap-3">
+            <CheckCircle2 className="mt-0.5 h-5 w-5 text-emerald-600" />
+            <div className="text-sm">
+              <p className="font-medium text-foreground">
+                Live payouts are enabled
+              </p>
+              <p className="text-muted">
+                Connected to Monime in{" "}
+                <span className="font-medium">{status.environment}</span> mode. Choose
+                “Live payout” when paying an employee to send real money to their
+                bank or mobile-money account.
+              </p>
+            </div>
+          </div>
+        </CardBody>
+      </Card>
+    );
+  }
+  return (
+    <Card>
+      <CardBody>
+        <div className="flex items-start gap-3">
+          <Info className="mt-0.5 h-5 w-5 text-blue-600" />
+          <div className="space-y-1 text-sm">
+            <p className="font-medium text-foreground">
+              Live payouts are not configured yet
+            </p>
+            <p className="text-muted">
+              Payroll works today as “Cash — record only”. To send real money to
+              employees’ accounts, add your Monime keys to the environment
+              (<span className="font-mono">MONIME_SECRET_KEY</span>,{" "}
+              <span className="font-mono">MONIME_SPACE_ID</span>) and set{" "}
+              <span className="font-mono">MONIME_ENV</span> to{" "}
+              <span className="font-mono">live</span>.
+            </p>
+          </div>
+        </div>
+      </CardBody>
+    </Card>
   );
 }

@@ -16,6 +16,7 @@ import { useSupabaseTable } from "@/lib/hooks/use-supabase-table";
 import { formatDate } from "@/lib/format";
 import { addStaffUser, inviteStaffUser, setStaffAccess } from "./actions";
 import { BUILT_IN_ROLES, isCrossBusinessRole } from "@/lib/permissions";
+import { PAYOUT_METHODS, PAYOUT_PROVIDERS } from "@/lib/payouts";
 
 type User = {
   id: string;
@@ -26,6 +27,10 @@ type User = {
   status: "Active" | "Invited" | "Suspended";
   added: string | null;
   businessId: string | null;
+  payoutMethod: string | null;
+  payoutAccountNumber: string | null;
+  payoutAccountName: string | null;
+  payoutProvider: string | null;
 };
 
 type StaffRow = {
@@ -37,6 +42,10 @@ type StaffRow = {
   status: string | null;
   created_at: string | null;
   business_id: string | null;
+  payout_method: string | null;
+  payout_account_number: string | null;
+  payout_account_name: string | null;
+  payout_provider: string | null;
 };
 
 type RoleRow = {
@@ -53,6 +62,10 @@ type FormState = {
   status: string;
   password: string;
   businessId: string;
+  payoutMethod: string;
+  payoutAccountNumber: string;
+  payoutAccountName: string;
+  payoutProvider: string;
 };
 
 const statusOptions = ["Active", "Invited", "Suspended"];
@@ -64,6 +77,10 @@ const emptyForm: FormState = {
   status: "Active",
   password: "",
   businessId: "",
+  payoutMethod: "",
+  payoutAccountNumber: "",
+  payoutAccountName: "",
+  payoutProvider: "",
 };
 
 const roleTone: Record<string, "primary" | "info" | "warning" | "neutral"> = {
@@ -117,6 +134,10 @@ export default function UsersSettingsPage() {
         status: (row.status as User["status"] | null) ?? "Active",
         added: row.created_at,
         businessId: row.business_id,
+        payoutMethod: row.payout_method,
+        payoutAccountNumber: row.payout_account_number,
+        payoutAccountName: row.payout_account_name,
+        payoutProvider: row.payout_provider,
       })),
     [rows],
   );
@@ -171,6 +192,10 @@ export default function UsersSettingsPage() {
       status: statusOptions.includes(user.status) ? user.status : statusOptions[0],
       password: "",
       businessId: user.businessId ?? activeBusinessId ?? "",
+      payoutMethod: user.payoutMethod ?? "",
+      payoutAccountNumber: user.payoutAccountNumber ?? "",
+      payoutAccountName: user.payoutAccountName ?? "",
+      payoutProvider: user.payoutProvider ?? "",
     });
     setOpen(true);
   }
@@ -208,6 +233,10 @@ export default function UsersSettingsPage() {
           role: form.role,
           status: form.status,
           business_id: form.businessId || null,
+          payout_method: form.payoutMethod || null,
+          payout_account_number: form.payoutAccountNumber.trim() || null,
+          payout_account_name: form.payoutAccountName.trim() || null,
+          payout_provider: form.payoutProvider.trim() || null,
         });
         if (error) {
           toast(error, "danger");
@@ -233,6 +262,10 @@ export default function UsersSettingsPage() {
           fullName: name,
           email,
           role: form.role,
+          payoutMethod: form.payoutMethod || null,
+          payoutAccountNumber: form.payoutAccountNumber.trim() || null,
+          payoutAccountName: form.payoutAccountName.trim() || null,
+          payoutProvider: form.payoutProvider.trim() || null,
         });
         if (error) {
           toast(error, "danger");
@@ -247,6 +280,10 @@ export default function UsersSettingsPage() {
           email,
           role: form.role,
           password: form.password,
+          payoutMethod: form.payoutMethod || null,
+          payoutAccountNumber: form.payoutAccountNumber.trim() || null,
+          payoutAccountName: form.payoutAccountName.trim() || null,
+          payoutProvider: form.payoutProvider.trim() || null,
         });
         if (error) {
           toast(error, "danger");
@@ -364,6 +401,10 @@ export default function UsersSettingsPage() {
       ),
     },
   ];
+
+  const providerOptions = form.payoutMethod
+    ? PAYOUT_PROVIDERS[form.payoutMethod as keyof typeof PAYOUT_PROVIDERS] ?? []
+    : [];
 
   const modalTitle =
     mode === "add" ? "Add user" : mode === "invite" ? "Invite user" : "Edit user";
@@ -519,6 +560,100 @@ export default function UsersSettingsPage() {
               ))}
             </Select>
           </Field>
+          <div className="sm:col-span-2 border-t border-border pt-4">
+            <p className="text-sm font-medium text-foreground">Payout destination</p>
+            <p className="text-xs text-muted">
+              Where this employee receives salary payouts. Optional — leave as cash
+              to pay in hand.
+            </p>
+          </div>
+          <Field label="Payout method">
+            <Select
+              value={form.payoutMethod}
+              onChange={(event) =>
+                setForm((prev) => ({ ...prev, payoutMethod: event.target.value }))
+              }
+            >
+              <option value="">Cash (no live payout)</option>
+              {PAYOUT_METHODS.map((method) => (
+                <option key={method.value} value={method.value}>
+                  {method.label}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field
+            label={
+              form.payoutMethod === "momo"
+                ? "Mobile money number"
+                : form.payoutMethod === "wallet"
+                  ? "Wallet ID"
+                  : form.payoutMethod === "bank"
+                    ? "Bank account number"
+                    : "Account number"
+            }
+            hint={
+              form.payoutMethod === "momo"
+                ? "Mobile money number, e.g. 078000111."
+                : form.payoutMethod === "wallet"
+                  ? "Wallet identifier."
+                  : form.payoutMethod === "bank"
+                    ? "Bank account number."
+                    : "Enable a payout method to enter details."
+            }
+          >
+            <Input
+              value={form.payoutAccountNumber}
+              disabled={!form.payoutMethod}
+              onChange={(event) =>
+                setForm((prev) => ({
+                  ...prev,
+                  payoutAccountNumber: event.target.value,
+                }))
+              }
+              placeholder={form.payoutMethod === "wallet" ? "Wallet ID" : "e.g. 078000111"}
+            />
+          </Field>
+          {form.payoutMethod ? (
+            <Field
+              label="Provider"
+              hint="The Monime provider that handles this destination."
+            >
+              <Select
+                value={form.payoutProvider}
+                onChange={(event) =>
+                  setForm((prev) => ({ ...prev, payoutProvider: event.target.value }))
+                }
+              >
+                <option value="">Select a provider</option>
+                {providerOptions.map((provider) => (
+                  <option key={provider.value} value={provider.value}>
+                    {provider.label}
+                  </option>
+                ))}
+                {form.payoutProvider &&
+                !providerOptions.some(
+                  (provider) => provider.value === form.payoutProvider,
+                ) ? (
+                  <option value={form.payoutProvider}>{form.payoutProvider}</option>
+                ) : null}
+              </Select>
+            </Field>
+          ) : null}
+          {form.payoutMethod ? (
+            <Field label="Account name" hint="Name on the account.">
+              <Input
+                value={form.payoutAccountName}
+                onChange={(event) =>
+                  setForm((prev) => ({
+                    ...prev,
+                    payoutAccountName: event.target.value,
+                  }))
+                }
+                placeholder="Account holder name"
+              />
+            </Field>
+          ) : null}
           {mode === "edit" ? (
             <Field label="Status">
               <Select

@@ -4,6 +4,8 @@
 // balances shown on the savings report, the deposits page, the withdrawals
 // page and payroll can never drift apart.
 
+import { isPayoutVoid } from "@/lib/payouts";
+
 export type SavingsAccountLike = {
   id: string;
   opening_balance: number | string;
@@ -17,6 +19,8 @@ export type SavingsEntryLike = {
 export type SavingsWithdrawalLike = {
   account_id: string;
   amount: number | string;
+  /** A failed / cancelled live payout never moved money, so it is ignored. */
+  payout_status?: string | null;
 };
 
 export type SavingsDepositLike = {
@@ -62,6 +66,8 @@ export function summarizeAccounts(
   }
   const withdrawnByAccount = new Map<string, number>();
   for (const withdrawal of withdrawals) {
+    // A payout that failed / was cancelled never left the account.
+    if (isPayoutVoid(withdrawal.payout_status)) continue;
     withdrawnByAccount.set(
       withdrawal.account_id,
       (withdrawnByAccount.get(withdrawal.account_id) ?? 0) + toAmount(withdrawal.amount),
