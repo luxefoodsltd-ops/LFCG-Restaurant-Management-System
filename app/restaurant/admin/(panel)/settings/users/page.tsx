@@ -14,7 +14,7 @@ import { useActiveBusiness } from "@/components/providers/business-provider";
 import { useToast } from "@/components/providers/toast-provider";
 import { useSupabaseTable } from "@/lib/hooks/use-supabase-table";
 import { formatDate } from "@/lib/format";
-import { addStaffUser, inviteStaffUser, setStaffAccess } from "./actions";
+import { addStaffUser, deleteStaffUser, inviteStaffUser, setStaffAccess } from "./actions";
 import { BUILT_IN_ROLES, isCrossBusinessRole } from "@/lib/permissions";
 import { PAYOUT_METHODS, PAYOUT_PROVIDERS } from "@/lib/payouts";
 
@@ -104,7 +104,7 @@ export default function UsersSettingsPage() {
   const restaurantId = restaurant?.id ?? null;
   const { toast } = useToast();
 
-  const { rows, update, remove, refresh } = useSupabaseTable<StaffRow>(
+  const { rows, update, refresh } = useSupabaseTable<StaffRow>(
     "staff_directory",
     { restaurantId, orderBy: { column: "full_name" } },
   );
@@ -321,12 +321,21 @@ export default function UsersSettingsPage() {
   }
 
   async function handleDelete(user: User) {
-    const { error } = await remove(user.id);
+    if (!restaurantId) {
+      toast("Restaurant not loaded yet.", "danger");
+      return;
+    }
+    const confirmed = window.confirm(
+      `Delete ${user.name}? This permanently removes their account — they will no longer be able to sign in, and the email can be reused afterwards.`,
+    );
+    if (!confirmed) return;
+    const { error } = await deleteStaffUser({ restaurantId, staffId: user.id });
     if (error) {
       toast(error, "danger");
       return;
     }
-    toast("User removed.", "danger");
+    toast("User deleted.", "success");
+    await refresh();
   }
 
   const columns: Column<User>[] = [

@@ -320,3 +320,65 @@ export async function setStaffAccess(input: {
   if (error) return { error: error.message };
   return { error: null };
 }
+
+/**
+ * Permanently removes a team member from the system. The Supabase auth account
+ * is deleted first so the person can no longer sign in and every linked row is
+ * cascaded away (profiles, restaurant_members), then the directory entry is
+ * removed. Deleting the auth account also frees the email address, so the same
+ * email can be invited again later.
+ */
+export async function deleteStaffUser(input: {
+  restaurantId: string;
+  staffId: string;
+}): Promise<UserActionResult> {
+  try {
+    if (!input.restaurantId) return { error: "Restaurant not loaded yet." };
+    if (!input.staffId) return { error: "No user selected." };
+
+    const guard = await requireMember(input.restaurantId);
+    if (guard.error) return { error: guard.error };
+
+    const admin = createAdminClient();
+    const { data, error: fetchError } = await admin
+      .from("staff_directory")
+      .select("id, user_id")
+      .eq("id", input.staffId)
+      .eq("restaurant_id", input.restaurantId)
+      .maybeSingle();
+    if (fetchError) return { error: fetchError.message };
+    const staff = data as { id: string; user_id: string | null } | null;
+    if (!staff) return { error: "That user could not be found." };
+
+    // Never let an administrator delete their own account (prevents lock-out).
+    const supabase = await createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (user && staff.user_id && staff.user_id === user.id) {
+      return { error: "You cannot delete your own account." };
+    }
+
+    if (staff.user_id) {
+      // Deleting the auth account cascades to profiles + restaurant_members and
+      // frees the email for reuse. A missing account is treated as already gone.
+      const { error: authError } = await admin.auth.admin.deleteUser(staff.user_id);
+      if (authError && !/not\s*found/i.test(authError.message)) {
+        return { error: `Could not delete the account: ${authError.message}` };
+      }
+    }
+
+    const { error: dirError } = await admin
+      .from("staff_directory")
+      .delete()
+      .eq("id", staff.id)
+      .eq("restaurant_id", input.restaurantId);
+    if (dirError) return { error: dirError.message };
+
+    return { error: null };
+  } catch (err) {
+    return {
+      error: `Could not delete the user: ${err instanceof Error ? err.message : String(err)}`,
+    };
+  }
+}

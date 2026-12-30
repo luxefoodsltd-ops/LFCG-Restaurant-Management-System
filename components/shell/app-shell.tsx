@@ -9,6 +9,7 @@ import {
   Building2,
   Check,
   ChevronDown,
+  KeyRound,
   LogOut,
   Menu,
   Search,
@@ -31,6 +32,10 @@ import { CashDrawerSignOutModal } from "@/components/cash-drawer/sign-out-modal"
 import { createClient } from "@/lib/supabase/client";
 import { businessTypeLabel } from "@/lib/types";
 import { formatCurrency } from "@/lib/format";
+import { Modal } from "@/components/ui/modal";
+import { Button } from "@/components/ui/button";
+import { Field, Input } from "@/components/ui/input";
+import { useToast } from "@/components/providers/toast-provider";
 
 function isModuleActive(module: NavModule, pathname: string) {
   if (module.href) return pathname === module.href;
@@ -249,12 +254,18 @@ export function AppShell({ children }: { children: ReactNode }) {
     blocked,
     loading: businessLoading,
   } = useActiveBusiness();
+  const { toast } = useToast();
   const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [bizOpen, setBizOpen] = useState(false);
   const [cashOpen, setCashOpen] = useState(false);
+  const [pwOpen, setPwOpen] = useState(false);
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [pwError, setPwError] = useState<string | null>(null);
+  const [pwSaving, setPwSaving] = useState(false);
   const [handover, setHandover] = useState<HandoverEntry | null>(null);
   const [bannerDismissed, setBannerDismissed] = useState(false);
 
@@ -335,6 +346,45 @@ export function AppShell({ children }: { children: ReactNode }) {
     await supabase.auth.signOut();
     router.replace("/restaurant/admin/login");
     router.refresh();
+  }
+
+  function openChangePassword() {
+    setMenuOpen(false);
+    setNewPassword("");
+    setConfirmPassword("");
+    setPwError(null);
+    setPwOpen(true);
+  }
+
+  async function changePassword() {
+    setPwError(null);
+    if (newPassword.length < 6) {
+      setPwError("New password must be at least 6 characters.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPwError("The two passwords do not match.");
+      return;
+    }
+    setPwSaving(true);
+    try {
+      const supabase = createClient();
+      const { error } = await supabase.auth.updateUser({
+        password: newPassword,
+      });
+      if (error) {
+        setPwError(error.message);
+        return;
+      }
+      toast("Password updated.", "success");
+      setPwOpen(false);
+      setNewPassword("");
+      setConfirmPassword("");
+    } catch (err) {
+      setPwError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setPwSaving(false);
+    }
   }
 
   const initials = (user?.fullName ?? "User")
@@ -615,6 +665,14 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <div className="absolute right-0 mt-2 w-44 rounded-xl border border-border bg-surface p-1 shadow-lg">
                   <button
                     type="button"
+                    onClick={openChangePassword}
+                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-foreground hover:bg-background"
+                  >
+                    <KeyRound className="h-4 w-4" />
+                    Change password
+                  </button>
+                  <button
+                    type="button"
                     onClick={requestSignOut}
                     className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-foreground hover:bg-background"
                   >
@@ -672,6 +730,51 @@ export function AppShell({ children }: { children: ReactNode }) {
         onClose={() => setCashOpen(false)}
         onConfirm={recordHandoverAndSignOut}
       />
+
+      <Modal
+        open={pwOpen}
+        onClose={() => {
+          if (!pwSaving) setPwOpen(false);
+        }}
+        title="Change password"
+        description="Choose a new password for your account."
+        footer={
+          <>
+            <Button
+              variant="ghost"
+              onClick={() => setPwOpen(false)}
+              disabled={pwSaving}
+            >
+              Cancel
+            </Button>
+            <Button onClick={() => void changePassword()} disabled={pwSaving}>
+              {pwSaving ? "Updating…" : "Update password"}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <Field label="New password" hint="At least 6 characters.">
+            <Input
+              type="password"
+              value={newPassword}
+              onChange={(event) => setNewPassword(event.target.value)}
+              autoComplete="new-password"
+              placeholder="Enter a new password"
+            />
+          </Field>
+          <Field label="Confirm new password">
+            <Input
+              type="password"
+              value={confirmPassword}
+              onChange={(event) => setConfirmPassword(event.target.value)}
+              autoComplete="new-password"
+              placeholder="Re-enter the new password"
+            />
+          </Field>
+          {pwError ? <p className="text-sm text-danger">{pwError}</p> : null}
+        </div>
+      </Modal>
     </div>
   );
 }
