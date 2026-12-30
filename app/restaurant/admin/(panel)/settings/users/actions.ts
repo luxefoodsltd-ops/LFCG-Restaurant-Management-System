@@ -5,7 +5,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { isCrossBusinessRole } from "@/lib/permissions";
 
-export type UserActionResult = { error: string | null };
+export type UserActionResult = { error: string | null; inviteLink?: string | null };
 
 type StaffInput = {
   restaurantId: string;
@@ -56,6 +56,45 @@ async function setPasswordRedirectUrl(): Promise<string | undefined> {
   return `${proto}://${host}/restaurant/admin/set-password`;
 }
 
+/**
+ * Creates (or re-links) the account and returns a shareable action link without
+ * sending any email. Used when Supabase cannot deliver the invite email — most
+ * often because a project has no custom SMTP provider configured — so the admin
+ * can still onboard the person by sharing the link directly.
+ */
+async function generateFallbackInviteLink(
+  admin: ReturnType<typeof createAdminClient>,
+  email: string,
+  data: Record<string, unknown>,
+  redirectTo: string | undefined,
+): Promise<{ userId: string | null; link: string | null }> {
+  const invite = await admin.auth.admin.generateLink({
+    type: "invite",
+    email,
+    options: { data, redirectTo },
+  });
+  if (!invite.error && invite.data) {
+    return {
+      userId: invite.data.user?.id ?? null,
+      link: invite.data.properties?.action_link ?? null,
+    };
+  }
+  // The person may already exist (e.g. an earlier invite attempt). A magic link
+  // still lets them sign in and set a password.
+  const magic = await admin.auth.admin.generateLink({
+    type: "magiclink",
+    email,
+    options: { redirectTo },
+  });
+  if (!magic.error && magic.data) {
+    return {
+      userId: magic.data.user?.id ?? null,
+      link: magic.data.properties?.action_link ?? null,
+    };
+  }
+  return { userId: null, link: null };
+}
+
 /** Keeps the staff directory in sync so invites + users show up in the list. */
 async function upsertDirectory(
   admin: ReturnType<typeof createAdminClient>,
@@ -103,16 +142,29 @@ export async function inviteStaffUser(input: StaffInput): Promise<UserActionResu
     if (assignmentError) return { error: assignmentError };
 
     const admin = createAdminClient();
+    const redirectTo = await setPasswordRedirectUrl();
+    const metadata = {
+      full_name: fullName,
+      role: input.role,
+      restaurant_id: input.restaurantId,
+    };
     const invite = await admin.auth.admin.inviteUserByEmail(email, {
-      data: {
-        full_name: fullName,
-        role: input.role,
-        restaurant_id: input.restaurantId,
-      },
-      redirectTo: await setPasswordRedirectUrl(),
+      data: metadata,
+      redirectTo,
     });
 
-    const userId = invite.data?.user?.id ?? null;
+    let userId = invite.data?.user?.id ?? null;
+    let inviteLink: string | null = null;
+
+    // When Supabase cannot deliver the invite email — usually because the
+    // project has no custom SMTP provider, or it is rate-limited — still create
+    // the account and return a shareable link so onboarding is never blocked.
+    if (invite.error && !userId) {
+      const fallback = await generateFallbackInviteLink(admin, email, metadata, redirectTo);
+      userId = fallback.userId;
+      inviteLink = fallback.link;
+    }
+
     if (userId) {
       await admin
         .from("profiles")
@@ -137,11 +189,12 @@ export async function inviteStaffUser(input: StaffInput): Promise<UserActionResu
     });
 
     if (invite.error) {
+      if (inviteLink) return { error: null, inviteLink };
       return {
         error: `Saved to the team directory, but the invite email failed: ${invite.error.message}`,
       };
     }
-    return { error: null };
+    return { error: null, inviteLink: null };
   } catch (err) {
     return {
       error: `Could not send the invitation: ${err instanceof Error ? err.message : String(err)}`,

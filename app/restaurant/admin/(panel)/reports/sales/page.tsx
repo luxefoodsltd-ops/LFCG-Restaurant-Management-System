@@ -20,6 +20,7 @@ type SalesRow = {
   orders: number;
   gross: number;
   discounts: number;
+  bowls: number;
   net: number;
 };
 
@@ -83,10 +84,11 @@ export default function SalesReportPage() {
       if (!key || key < from || key > to) continue;
       const bucket =
         buckets.get(key) ??
-        { date: key, orders: 0, gross: 0, discounts: 0, net: 0 };
+        { date: key, orders: 0, gross: 0, discounts: 0, bowls: 0, net: 0 };
       bucket.orders += 1;
       bucket.gross += order.subtotal;
       bucket.discounts += order.discount;
+      bucket.bowls += order.deliveryBowl;
       bucket.net += order.total;
       buckets.set(key, bucket);
     }
@@ -98,6 +100,7 @@ export default function SalesReportPage() {
   const totalOrders = rows.reduce((sum, row) => sum + row.orders, 0);
   const totalGross = rows.reduce((sum, row) => sum + row.gross, 0);
   const totalDiscounts = rows.reduce((sum, row) => sum + row.discounts, 0);
+  const totalBowls = rows.reduce((sum, row) => sum + row.bowls, 0);
   const totalNet = rows.reduce((sum, row) => sum + row.net, 0);
   const avgOrderValue = totalOrders > 0 ? totalNet / totalOrders : 0;
   const discountShare = totalGross > 0 ? (totalDiscounts / totalGross) * 100 : 0;
@@ -131,6 +134,14 @@ export default function SalesReportPage() {
       ),
     },
     {
+      key: "bowls",
+      header: "Delivery bowls",
+      className: "text-right",
+      render: (row) => (
+        <span className="tabular-nums">{formatCurrency(row.bowls)}</span>
+      ),
+    },
+    {
       key: "net",
       header: "Net sales",
       className: "text-right",
@@ -146,7 +157,7 @@ export default function SalesReportPage() {
     downloadCsv(
       "sales-report.csv",
       rows as unknown as Record<string, unknown>[],
-      ["date", "orders", "gross", "discounts", "net"],
+      ["date", "orders", "gross", "discounts", "bowls", "net"],
     );
   }
 
@@ -282,6 +293,9 @@ export default function SalesReportPage() {
         />
         <div className="flex items-center justify-end gap-6 border-t border-border px-5 py-3 text-sm">
           <span className="text-muted">{formatNumber(totalOrders)} orders</span>
+          <span className="text-muted">
+            Delivery bowls {formatCurrency(totalBowls)}
+          </span>
           <span className="font-semibold text-foreground">
             Net {formatCurrency(totalNet)}
           </span>

@@ -1,11 +1,12 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Send, Trash2, UserPlus } from "lucide-react";
+import { Check, Copy, Send, Trash2, UserPlus } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Modal } from "@/components/ui/modal";
 import { Field, Input, Select } from "@/components/ui/input";
 import { DataTable, type Column } from "@/components/ui/data-table";
 import { usePanelUser } from "@/components/providers/panel-user-provider";
@@ -88,6 +89,8 @@ export default function InvitePage() {
 
   const [form, setForm] = useState({ name: "", email: "", role: "Cashier", businessId: "" });
   const [sending, setSending] = useState(false);
+  const [inviteLink, setInviteLink] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
 
   async function sendInvite() {
     if (!restaurantId) {
@@ -104,7 +107,7 @@ export default function InvitePage() {
     }
     setSending(true);
     try {
-      const { error } = await inviteStaffUser({
+      const { error, inviteLink: link } = await inviteStaffUser({
         restaurantId,
         businessId: isCrossBusinessRole(form.role) ? null : form.businessId || null,
         fullName: form.name.trim(),
@@ -115,7 +118,13 @@ export default function InvitePage() {
         toast(error, "danger");
         return;
       }
-      toast("Invitation sent.", "success");
+      if (link) {
+        setCopied(false);
+        setInviteLink(link);
+        toast("Invite created, but the email could not be sent. Share the link below.", "warning");
+      } else {
+        toast("Invitation sent.", "success");
+      }
       setForm({ name: "", email: "", role: "Cashier", businessId: "" });
       await refresh();
     } finally {
@@ -125,7 +134,7 @@ export default function InvitePage() {
 
   async function resend(invite: Invite) {
     if (!restaurantId) return;
-    const { error } = await inviteStaffUser({
+    const { error, inviteLink: link } = await inviteStaffUser({
       restaurantId,
       businessId: isCrossBusinessRole(invite.role) ? null : invite.businessId,
       fullName: invite.name,
@@ -136,8 +145,26 @@ export default function InvitePage() {
       toast(error, "danger");
       return;
     }
+    if (link) {
+      setCopied(false);
+      setInviteLink(link);
+      toast("Invite refreshed, but the email could not be sent. Share the link below.", "warning");
+      return;
+    }
     toast("Invitation re-sent.", "success");
     await refresh();
+  }
+
+  async function copyLink() {
+    if (!inviteLink) return;
+    try {
+      await navigator.clipboard.writeText(inviteLink);
+      setCopied(true);
+      toast("Invite link copied.", "success");
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      toast("Could not copy automatically — select and copy the link manually.", "danger");
+    }
   }
 
   async function cancel(invite: Invite) {
@@ -301,6 +328,43 @@ export default function InvitePage() {
           </Card>
         </div>
       </div>
+
+      <Modal
+        open={Boolean(inviteLink)}
+        onClose={() => {
+          setInviteLink(null);
+          setCopied(false);
+        }}
+        title="Share this invite link"
+        description="The invitation email could not be sent automatically. Send this link to the person so they can set their password and sign in."
+        footer={
+          <>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setInviteLink(null);
+                setCopied(false);
+              }}
+            >
+              Close
+            </Button>
+            <Button onClick={copyLink}>
+              {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+              {copied ? "Copied" : "Copy link"}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <div className="rounded-xl border border-border p-3">
+            <p className="break-all text-xs text-foreground">{inviteLink}</p>
+          </div>
+          <p className="text-xs text-muted">
+            This link expires like a normal invite. If it stops working, use
+            &ldquo;Resend&rdquo; on the pending invitation to create a fresh one.
+          </p>
+        </div>
+      </Modal>
     </div>
   );
 }

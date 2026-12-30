@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Banknote,
+  Package,
   ShoppingBag,
   TrendingUp,
   Users,
@@ -131,6 +132,10 @@ export default function DashboardPage() {
         new Date(order.createdAt).toDateString() === today,
     );
     const revenue = completedToday.reduce((sum, order) => sum + order.total, 0);
+    // Delivery bowl charges collected on today's completed orders. Shown even
+    // when zero so the figure is explicit rather than hidden.
+    const bowls = completedToday.reduce((sum, order) => sum + order.deliveryBowl, 0);
+    const bowlCount = completedToday.filter((order) => order.deliveryBowl > 0).length;
     const customers = new Set(
       todays.map((order) => order.customerName ?? order.tableLabel ?? "Walk-in"),
     ).size;
@@ -138,6 +143,8 @@ export default function DashboardPage() {
       revenue,
       count: todays.length,
       avg: completedToday.length > 0 ? revenue / completedToday.length : 0,
+      bowls,
+      bowlCount,
       customers,
       awaiting: todays.filter(
         (order) => order.status === "new" || order.status === "preparing",
@@ -270,7 +277,7 @@ export default function DashboardPage() {
         }
       />
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
         <StatCard
           label="Today's Sales"
           value={formatCurrency(summary.revenue)}
@@ -290,6 +297,13 @@ export default function DashboardPage() {
           hint="Across all channels"
           icon={TrendingUp}
           tone="warning"
+        />
+        <StatCard
+          label="Delivery Bowls"
+          value={formatCurrency(summary.bowls)}
+          hint={`${summary.bowlCount} ${summary.bowlCount === 1 ? "order" : "orders"} today`}
+          icon={Package}
+          tone="danger"
         />
         <StatCard
           label="Customers Served"
