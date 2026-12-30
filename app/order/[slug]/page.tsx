@@ -110,6 +110,16 @@ function money(value: number, currency: string) {
   return formatCurrency(value, currency);
 }
 
+// Categories featured first on the customer ordering page, in this order.
+const FEATURED_CATEGORIES = ["platter", "main"];
+
+/** Display rank for a category: lower shows earlier (featured categories first). */
+function categoryRank(name: string) {
+  const lower = name.toLowerCase();
+  const index = FEATURED_CATEGORIES.findIndex((keyword) => lower.includes(keyword));
+  return index === -1 ? FEATURED_CATEGORIES.length : index;
+}
+
 export default function PublicOrderPage() {
   const params = useParams<{ slug: string }>();
   const slug = params?.slug ?? "";
@@ -350,22 +360,29 @@ export default function PublicOrderPage() {
       });
       optionsByItem.set(option.menu_item_id, list);
     }
-    return menu.map((item) => {
-      const itemOptions = optionsByItem.get(item.id) ?? [];
-      const priceValue =
-        typeof item.price === "string" ? Number(item.price) : item.price;
-      return {
-        ...item,
-        category:
-          (item.category_id ? categoryNames.get(item.category_id) : null) ?? "Menu",
-        priceValue,
-        options: itemOptions,
-        hasOptions: itemOptions.length > 0,
-        fromPrice: itemOptions.length
-          ? Math.min(...itemOptions.map((option) => option.price))
-          : priceValue,
-      };
-    });
+    return menu
+      .map((item) => {
+        const itemOptions = optionsByItem.get(item.id) ?? [];
+        const priceValue =
+          typeof item.price === "string" ? Number(item.price) : item.price;
+        return {
+          ...item,
+          category:
+            (item.category_id ? categoryNames.get(item.category_id) : null) ?? "Menu",
+          priceValue,
+          options: itemOptions,
+          hasOptions: itemOptions.length > 0,
+          fromPrice: itemOptions.length
+            ? Math.min(...itemOptions.map((option) => option.price))
+            : priceValue,
+        };
+      })
+      // Feature the "platter" and "mains" categories up front; keep the rest and
+      // the ordering within each group alphabetical by name.
+      .sort((a, b) => {
+        const rank = categoryRank(a.category) - categoryRank(b.category);
+        return rank !== 0 ? rank : a.name.localeCompare(b.name);
+      });
   }, [menu, options, categories]);
 
   const priceBounds = useMemo(() => {
