@@ -65,13 +65,35 @@ async function requireMember(restaurantId: string) {
   return { error: null as string | null };
 }
 
-/** Absolute URL the invitation link should land on once verified. */
-async function setPasswordRedirectUrl(): Promise<string | undefined> {
+/** Base URL context (origin + set-password redirect) derived from the request. */
+async function authUrlContext(): Promise<{
+  origin: string | null;
+  redirectTo: string | undefined;
+}> {
   const headerList = await headers();
   const host = headerList.get("host");
-  if (!host) return undefined;
+  if (!host) return { origin: null, redirectTo: undefined };
   const proto = headerList.get("x-forwarded-proto") ?? "https";
-  return `${proto}://${host}/restaurant/admin/set-password`;
+  const origin = `${proto}://${host}`;
+  return { origin, redirectTo: `${origin}/restaurant/admin/set-password` };
+}
+
+/**
+ * Builds a link that carries the one-time token hash straight to our set-password
+ * page, where it is verified with `verifyOtp`. This avoids Supabase's verify →
+ * redirect round-trip, which does not play well with the cookie-based PKCE flow
+ * used by `@supabase/ssr` and is the usual reason invite links fail to open.
+ */
+function buildSetPasswordLink(
+  origin: string,
+  hashedToken: string | undefined,
+  type: string,
+): string | null {
+  if (!hashedToken) return null;
+  const url = new URL("/restaurant/admin/set-password", origin);
+  url.searchParams.set("token_hash", hashedToken);
+  url.searchParams.set("type", type);
+  return url.toString();
 }
 
 /** Friendly restaurant name for the invitation email body. */
@@ -97,17 +119,26 @@ async function generateFallbackInviteLink(
   admin: ReturnType<typeof createAdminClient>,
   email: string,
   data: Record<string, unknown>,
-  redirectTo: string | undefined,
+  origin: string | null,
 ): Promise<{ userId: string | null; link: string | null }> {
   const invite = await admin.auth.admin.generateLink({
     type: "invite",
     email,
-    options: { data, redirectTo },
+    options: { data },
   });
   if (!invite.error && invite.data) {
+    const props = invite.data.properties;
     return {
       userId: invite.data.user?.id ?? null,
-      link: invite.data.properties?.action_link ?? null,
+      link:
+        (origin &&
+          buildSetPasswordLink(
+            origin,
+            props?.hashed_token,
+            props?.verification_type ?? "invite",
+          )) ||
+        props?.action_link ||
+        null,
     };
   }
   // The person may already exist (e.g. an earlier invite attempt). A magic link
@@ -115,12 +146,20 @@ async function generateFallbackInviteLink(
   const magic = await admin.auth.admin.generateLink({
     type: "magiclink",
     email,
-    options: { redirectTo },
   });
   if (!magic.error && magic.data) {
+    const props = magic.data.properties;
     return {
       userId: magic.data.user?.id ?? null,
-      link: magic.data.properties?.action_link ?? null,
+      link:
+        (origin &&
+          buildSetPasswordLink(
+            origin,
+            props?.hashed_token,
+            props?.verification_type ?? "magiclink",
+          )) ||
+        props?.action_link ||
+        null,
     };
   }
   return { userId: null, link: null };
@@ -178,7 +217,7 @@ export async function inviteStaffUser(input: StaffInput): Promise<UserActionResu
     if (assignmentError) return { error: assignmentError };
 
     const admin = createAdminClient();
-    const redirectTo = await setPasswordRedirectUrl();
+    const { origin, redirectTo } = await authUrlContext();
     const metadata = {
       full_name: fullName,
       role: input.role,
@@ -198,7 +237,7 @@ export async function inviteStaffUser(input: StaffInput): Promise<UserActionResu
         admin,
         email,
         metadata,
-        redirectTo,
+        origin,
       );
       userId = generated.userId;
       inviteLink = generated.link;
@@ -237,7 +276,7 @@ export async function inviteStaffUser(input: StaffInput): Promise<UserActionResu
           admin,
           email,
           metadata,
-          redirectTo,
+          origin,
         );
         userId = fallback.userId;
         inviteLink = fallback.link;

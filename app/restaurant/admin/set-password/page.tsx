@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Sparkles } from "lucide-react";
+import type { EmailOtpType } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/client";
 import { markActivityNow } from "@/components/shell/idle-logout";
 import { Button } from "@/components/ui/button";
@@ -21,6 +22,7 @@ export default function SetPasswordPage() {
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [linkError, setLinkError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [done, setDone] = useState(false);
 
@@ -28,11 +30,38 @@ export default function SetPasswordPage() {
     const supabase = createClient();
     let active = true;
 
-    supabase.auth.getSession().then(({ data }) => {
+    // Invite links carry a one-time token_hash + type. Verifying it explicitly
+    // establishes the session reliably (works with the cookie-based PKCE flow,
+    // unlike Supabase's verify → redirect round-trip).
+    async function establishSession() {
+      const params = new URLSearchParams(window.location.search);
+      const tokenHash = params.get("token_hash");
+      const type = params.get("type");
+
+      if (tokenHash && type) {
+        const { error: verifyError } = await supabase.auth.verifyOtp({
+          token_hash: tokenHash,
+          type: type as EmailOtpType,
+        });
+        // Drop the one-time token from the URL so a refresh doesn't retry it.
+        window.history.replaceState({}, "", window.location.pathname);
+        if (!active) return;
+        if (verifyError) {
+          setLinkError(
+            `This invitation link could not be verified (${verifyError.message}). Ask an administrator to send a new one.`,
+          );
+          setReady(true);
+          return;
+        }
+      }
+
+      const { data } = await supabase.auth.getSession();
       if (!active) return;
       setHasSession(Boolean(data.session));
       setReady(true);
-    });
+    }
+
+    establishSession();
 
     const { data: subscription } = supabase.auth.onAuthStateChange(
       (_event, session) => {
@@ -102,8 +131,8 @@ export default function SetPasswordPage() {
           ) : !hasSession && !done ? (
             <div className="mt-5 space-y-4">
               <p className="rounded-xl bg-red-50 px-3 py-2 text-xs text-danger">
-                This invitation link is invalid or has expired. Ask an
-                administrator to send a new one.
+                {linkError ??
+                  "This invitation link is invalid or has expired. Ask an administrator to send a new one."}
               </p>
               <Link
                 href="/restaurant/admin/login"
