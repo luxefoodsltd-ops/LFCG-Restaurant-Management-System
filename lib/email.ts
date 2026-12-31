@@ -1,18 +1,25 @@
-// Server-only transactional email sender (SMTP).
+// Server-only transactional email sender.
 //
 // Invitations are delivered through this module so delivery does not depend on
-// Supabase's rate-limited built-in mailer. Any standard SMTP provider works
-// (Gmail, Zoho, Resend, Mailgun, Amazon SES, ...). Configure with:
+// Supabase's rate-limited built-in mailer. Two options are supported — set
+// EITHER one and every invitation is sent automatically:
 //
-//   SMTP_HOST   e.g. smtp.gmail.com
-//   SMTP_PORT   587 (STARTTLS) or 465 (SSL)
-//   SMTP_USER   the SMTP username / login
-//   SMTP_PASS   the SMTP password or app password
-//   SMTP_SECURE optional "true"/"false"; defaults to true only on port 465
-//   EMAIL_FROM  optional "Display Name <no-reply@domain>" sender override
+//   1) Resend (simplest — one key):
+//        RESEND_API_KEY  from https://resend.com/api-keys
+//        EMAIL_FROM      e.g. "Luxe Foods <invites@luxefoodsltd.com>"
+//                        (the domain must be verified in Resend; without a
+//                        verified domain Resend only allows onboarding@resend.dev)
+//
+//   2) Any standard SMTP provider (Gmail, Zoho, Mailgun, SES, ...):
+//        SMTP_HOST   e.g. smtp.gmail.com
+//        SMTP_PORT   587 (STARTTLS) or 465 (SSL)
+//        SMTP_USER   the SMTP username / login
+//        SMTP_PASS   the SMTP password or app password
+//        SMTP_SECURE optional "true"/"false"; defaults to true only on port 465
+//        EMAIL_FROM  optional "Display Name <no-reply@domain>" sender override
 //
 // This module must never be imported into a client component — it reads the
-// SMTP password from the environment.
+// provider secret from the environment.
 
 import nodemailer, { type Transporter } from "nodemailer";
 
@@ -21,8 +28,9 @@ function env(name: string): string | null {
   return value && value.trim() ? value.trim() : null;
 }
 
-/** True once an SMTP host and credentials are configured. */
+/** True once an email provider (Resend or SMTP) is configured. */
 export function isEmailConfigured(): boolean {
+  if (env("RESEND_API_KEY")) return true;
   return Boolean(env("SMTP_HOST") && env("SMTP_USER") && env("SMTP_PASS"));
 }
 
@@ -62,8 +70,39 @@ export type SendEmailInput = {
   text: string;
 };
 
+/** Sends one email through Resend's HTTP API (no SMTP server needed). */
+async function sendWithResend(input: SendEmailInput): Promise<void> {
+  const apiKey = env("RESEND_API_KEY");
+  if (!apiKey) throw new Error("RESEND_API_KEY is not configured.");
+  const from = env("EMAIL_FROM") ?? "onboarding@resend.dev";
+  const response = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      from,
+      to: [input.to],
+      subject: input.subject,
+      html: input.html,
+      text: input.text,
+    }),
+  });
+  if (!response.ok) {
+    const body = await response.text().catch(() => "");
+    throw new Error(
+      `Email provider rejected the message (${response.status}): ${body || response.statusText}`,
+    );
+  }
+}
+
 /** Sends one transactional email. Throws on failure so callers can fall back. */
 export async function sendEmail(input: SendEmailInput): Promise<void> {
+  if (env("RESEND_API_KEY")) {
+    await sendWithResend(input);
+    return;
+  }
   const from = env("EMAIL_FROM") ?? env("SMTP_USER") ?? "";
   await transporter().sendMail({
     from,
