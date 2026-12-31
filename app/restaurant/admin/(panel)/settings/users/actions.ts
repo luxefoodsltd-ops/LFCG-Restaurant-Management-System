@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { isCrossBusinessRole } from "@/lib/permissions";
+import { inviteEmail, isEmailConfigured, sendEmail } from "@/lib/email";
 
 export type UserActionResult = { error: string | null; inviteLink?: string | null };
 
@@ -71,6 +72,19 @@ async function setPasswordRedirectUrl(): Promise<string | undefined> {
   if (!host) return undefined;
   const proto = headerList.get("x-forwarded-proto") ?? "https";
   return `${proto}://${host}/restaurant/admin/set-password`;
+}
+
+/** Friendly restaurant name for the invitation email body. */
+async function fetchRestaurantName(
+  admin: ReturnType<typeof createAdminClient>,
+  restaurantId: string,
+): Promise<string> {
+  const { data } = await admin
+    .from("restaurants")
+    .select("name")
+    .eq("id", restaurantId)
+    .maybeSingle();
+  return (data?.name as string | undefined) ?? "Luxe Foods Limited";
 }
 
 /**
@@ -170,21 +184,65 @@ export async function inviteStaffUser(input: StaffInput): Promise<UserActionResu
       role: input.role,
       restaurant_id: input.restaurantId,
     };
-    const invite = await admin.auth.admin.inviteUserByEmail(email, {
-      data: metadata,
-      redirectTo,
-    });
 
-    let userId = invite.data?.user?.id ?? null;
+    let userId: string | null = null;
+    // Only set when we could NOT email the invite, so the admin can share it.
     let inviteLink: string | null = null;
+    let emailError: string | null = null;
 
-    // When Supabase cannot deliver the invite email — usually because the
-    // project has no custom SMTP provider, or it is rate-limited — still create
-    // the account and return a shareable link so onboarding is never blocked.
-    if (invite.error && !userId) {
-      const fallback = await generateFallbackInviteLink(admin, email, metadata, redirectTo);
-      userId = fallback.userId;
-      inviteLink = fallback.link;
+    if (isEmailConfigured()) {
+      // Deliver the invitation through the configured SMTP provider so it is not
+      // subject to Supabase's rate-limited built-in mailer. We generate the
+      // action link ourselves and email it.
+      const generated = await generateFallbackInviteLink(
+        admin,
+        email,
+        metadata,
+        redirectTo,
+      );
+      userId = generated.userId;
+      inviteLink = generated.link;
+      if (inviteLink) {
+        try {
+          const restaurantName = await fetchRestaurantName(admin, input.restaurantId);
+          await sendEmail({
+            to: email,
+            ...inviteEmail({
+              recipientName: fullName,
+              restaurantName,
+              role: input.role,
+              link: inviteLink,
+            }),
+          });
+          inviteLink = null; // Delivered — nothing to share manually.
+        } catch (mailErr) {
+          emailError =
+            mailErr instanceof Error ? mailErr.message : String(mailErr);
+        }
+      } else {
+        emailError = "Could not generate an invitation link.";
+      }
+    } else {
+      // No SMTP configured: fall back to Supabase's own invite mailer.
+      const invite = await admin.auth.admin.inviteUserByEmail(email, {
+        data: metadata,
+        redirectTo,
+      });
+      userId = invite.data?.user?.id ?? null;
+      // When Supabase cannot deliver the invite email — usually because the
+      // project has no custom SMTP provider, or it is rate-limited — still create
+      // the account and return a shareable link so onboarding is never blocked.
+      if (invite.error && !userId) {
+        const fallback = await generateFallbackInviteLink(
+          admin,
+          email,
+          metadata,
+          redirectTo,
+        );
+        userId = fallback.userId;
+        inviteLink = fallback.link;
+      }
+      if (invite.error) emailError = invite.error.message;
     }
 
     if (userId) {
@@ -211,10 +269,11 @@ export async function inviteStaffUser(input: StaffInput): Promise<UserActionResu
       ...payoutFields(input),
     });
 
-    if (invite.error) {
-      if (inviteLink) return { error: null, inviteLink };
+    // Could not email the invite — hand the admin a copyable link instead.
+    if (inviteLink) return { error: null, inviteLink };
+    if (emailError) {
       return {
-        error: `Saved to the team directory, but the invite email failed: ${invite.error.message}`,
+        error: `Saved to the team directory, but the invite email failed: ${emailError}`,
       };
     }
     return { error: null, inviteLink: null };

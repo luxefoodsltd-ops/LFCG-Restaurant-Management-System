@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
-import { Mail, Pencil, Plus, Send, Trash2, UserPlus } from "lucide-react";
+import { Check, Copy, Mail, Pencil, Plus, Send, Trash2, UserPlus } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -155,6 +155,20 @@ export default function UsersSettingsPage() {
   const [editing, setEditing] = useState<User | null>(null);
   const [form, setForm] = useState<FormState>(emptyForm);
   const [saving, setSaving] = useState(false);
+  const [shareLink, setShareLink] = useState<string | null>(null);
+  const [shareCopied, setShareCopied] = useState(false);
+
+  async function copyShareLink() {
+    if (!shareLink) return;
+    try {
+      await navigator.clipboard.writeText(shareLink);
+      setShareCopied(true);
+      toast("Invite link copied.", "success");
+      window.setTimeout(() => setShareCopied(false), 2000);
+    } catch {
+      toast("Could not copy automatically — select and copy the link manually.", "danger");
+    }
+  }
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -256,7 +270,7 @@ export default function UsersSettingsPage() {
         }
         toast("Changes saved.", "success");
       } else if (mode === "invite") {
-        const { error } = await inviteStaffUser({
+        const { error, inviteLink: link } = await inviteStaffUser({
           restaurantId,
           businessId: form.businessId || null,
           fullName: name,
@@ -271,7 +285,13 @@ export default function UsersSettingsPage() {
           toast(error, "danger");
           return;
         }
-        toast("Invitation sent.", "success");
+        if (link) {
+          setShareCopied(false);
+          setShareLink(link);
+          toast("Invite created, but the email could not be sent. Share the link below.", "warning");
+        } else {
+          toast("Invitation sent.", "success");
+        }
       } else {
         const { error } = await addStaffUser({
           restaurantId,
@@ -305,7 +325,7 @@ export default function UsersSettingsPage() {
       toast("This user has no email on file.", "danger");
       return;
     }
-    const { error } = await inviteStaffUser({
+    const { error, inviteLink: link } = await inviteStaffUser({
       restaurantId,
       businessId: isCrossBusinessRole(user.role) ? null : user.businessId,
       fullName: user.name,
@@ -314,6 +334,12 @@ export default function UsersSettingsPage() {
     });
     if (error) {
       toast(error, "danger");
+      return;
+    }
+    if (link) {
+      setShareCopied(false);
+      setShareLink(link);
+      toast("Invite refreshed, but the email could not be sent. Share the link below.", "warning");
       return;
     }
     toast("Invitation re-sent.", "success");
@@ -693,6 +719,43 @@ export default function UsersSettingsPage() {
               </Field>
             </div>
           ) : null}
+        </div>
+      </Modal>
+
+      <Modal
+        open={Boolean(shareLink)}
+        onClose={() => {
+          setShareLink(null);
+          setShareCopied(false);
+        }}
+        title="Share this invite link"
+        description="The invitation email could not be sent automatically. Send this link to the person so they can set their password and sign in."
+        footer={
+          <>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setShareLink(null);
+                setShareCopied(false);
+              }}
+            >
+              Close
+            </Button>
+            <Button onClick={copyShareLink}>
+              {shareCopied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+              {shareCopied ? "Copied" : "Copy link"}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <div className="rounded-xl border border-border p-3">
+            <p className="break-all text-xs text-foreground">{shareLink}</p>
+          </div>
+          <p className="text-xs text-muted">
+            This link expires like a normal invite. If it stops working, use
+            &ldquo;Resend&rdquo; on the user to create a fresh one.
+          </p>
         </div>
       </Modal>
     </div>
