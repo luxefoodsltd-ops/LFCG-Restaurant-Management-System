@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { ArrowLeft, Sparkles } from "lucide-react";
-import { createClient } from "@/lib/supabase/client";
+import { sendPasswordReset } from "./actions";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/input";
 
@@ -18,15 +18,11 @@ export default function ForgotPasswordPage() {
     setError(null);
     setLoading(true);
 
-    const supabase = createClient();
-    const { error: resetError } = await supabase.auth.resetPasswordForEmail(
-      email,
-      { redirectTo: `${window.location.origin}/restaurant/admin/set-password` },
-    );
+    const result = await sendPasswordReset(email);
 
     setLoading(false);
-    if (resetError) {
-      setError(resetError.message);
+    if (result.error) {
+      setError(result.error);
       return;
     }
     setSent(true);

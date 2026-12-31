@@ -176,3 +176,53 @@ export function inviteEmail(params: {
 
   return { subject, html, text };
 }
+
+/** Builds the password-reset email that carries the set-password action link. */
+export function passwordResetEmail(params: { link: string }): {
+  subject: string;
+  html: string;
+  text: string;
+} {
+  const link = params.link;
+
+  const subject = "Reset your password";
+
+  const text = [
+    "Hi,",
+    "",
+    "We received a request to reset your password.",
+    "Choose a new one using the link below:",
+    link,
+    "",
+    "If you didn't request this, you can safely ignore this email — your password won't change.",
+  ].join("\n");
+
+  const html = `<!doctype html>
+<html>
+  <body style="margin:0;background:#fdf8ef;font-family:Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1c1917;">
+    <div style="max-width:520px;margin:0 auto;padding:32px 20px;">
+      <div style="background:#ffffff;border:1px solid #fde8c8;border-radius:20px;padding:32px;">
+        <h1 style="margin:0 0 8px;font-size:20px;color:#b45309;">Reset your password</h1>
+        <p style="margin:0 0 16px;font-size:14px;line-height:1.6;">
+          We received a request to reset the password for your Luxe Foods Limited account.
+          Click the button below to choose a new one.
+        </p>
+        <p style="margin:0 0 24px;">
+          <a href="${link}" style="display:inline-block;background:#f59e0b;color:#ffffff;text-decoration:none;font-weight:600;font-size:14px;padding:12px 22px;border-radius:999px;">
+            Choose a new password
+          </a>
+        </p>
+        <p style="margin:0 0 8px;font-size:12px;color:#78716c;">
+          Or paste this link into your browser:
+        </p>
+        <p style="margin:0;font-size:12px;word-break:break-all;color:#b45309;">${link}</p>
+      </div>
+      <p style="margin:16px 0 0;font-size:11px;color:#a8a29e;text-align:center;">
+        If you didn't request this, you can safely ignore this email — your password won't change.
+      </p>
+    </div>
+  </body>
+</html>`;
+
+  return { subject, html, text };
+}

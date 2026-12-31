@@ -1,9 +1,9 @@
 "use server";
 
-import { headers } from "next/headers";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { isCrossBusinessRole } from "@/lib/permissions";
+import { authUrlContext, buildSetPasswordLink } from "@/lib/auth-links";
 import { inviteEmail, isEmailConfigured, sendEmail } from "@/lib/email";
 
 export type UserActionResult = { error: string | null; inviteLink?: string | null };
@@ -63,37 +63,6 @@ async function requireMember(restaurantId: string) {
     return { error: "You do not have access to this restaurant." as string | null };
   }
   return { error: null as string | null };
-}
-
-/** Base URL context (origin + set-password redirect) derived from the request. */
-async function authUrlContext(): Promise<{
-  origin: string | null;
-  redirectTo: string | undefined;
-}> {
-  const headerList = await headers();
-  const host = headerList.get("host");
-  if (!host) return { origin: null, redirectTo: undefined };
-  const proto = headerList.get("x-forwarded-proto") ?? "https";
-  const origin = `${proto}://${host}`;
-  return { origin, redirectTo: `${origin}/restaurant/admin/set-password` };
-}
-
-/**
- * Builds a link that carries the one-time token hash straight to our set-password
- * page, where it is verified with `verifyOtp`. This avoids Supabase's verify →
- * redirect round-trip, which does not play well with the cookie-based PKCE flow
- * used by `@supabase/ssr` and is the usual reason invite links fail to open.
- */
-function buildSetPasswordLink(
-  origin: string,
-  hashedToken: string | undefined,
-  type: string,
-): string | null {
-  if (!hashedToken) return null;
-  const url = new URL("/restaurant/admin/set-password", origin);
-  url.searchParams.set("token_hash", hashedToken);
-  url.searchParams.set("type", type);
-  return url.toString();
 }
 
 /** Friendly restaurant name for the invitation email body. */
